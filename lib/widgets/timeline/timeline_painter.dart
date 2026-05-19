@@ -8,10 +8,8 @@ import 'timeline_lane_engine.dart';
 
 /// 时间线 CustomPainter
 ///
-/// 在给定画布内绘制：
-/// - 底部固定时间轴（日期标记 + 底线）
-/// - 上部泳道区域（任务条 + 日期分隔线 + "今天"指示器）
-/// 所有元素均适配传入的 canvas 尺寸
+/// 使用全局时间原点 (timeOriginMs) 计算所有坐标。
+/// 画布宽度 = (全局最晚时间 - timeOriginMs) * pixelsPerMs。
 class TimelinePainter extends CustomPainter {
   final List<TimelineTask> tasks;
   final Map<int, LaneAssignment> laneMap;
@@ -20,8 +18,7 @@ class TimelinePainter extends CustomPainter {
   final double laneGap;
   final double timeAxisHeight;
   final double laneAreaTopOffset;
-  final double viewportLeftMs;
-  final double viewportRightMs;
+  final int timeOriginMs;
   final bool isDark;
   final int nowMs;
 
@@ -33,8 +30,7 @@ class TimelinePainter extends CustomPainter {
     this.laneGap = 6.0,
     this.timeAxisHeight = 50.0,
     this.laneAreaTopOffset = 0.0,
-    required this.viewportLeftMs,
-    required this.viewportRightMs,
+    this.timeOriginMs = 0,
     required this.isDark,
     required this.nowMs,
   });
@@ -46,10 +42,18 @@ class TimelinePainter extends CustomPainter {
     return laneMap.values.map((l) => l.laneIndex).reduce(max) + 1;
   }
 
-  /// 泳道区域顶部 Y
-  double get _laneAreaTop => laneAreaTopOffset + 4;
+  /// 时间戳 → X 坐标
+  double _toX(int timestampMs) =>
+      (timestampMs - timeOriginMs) * pixelsPerMs;
 
-  /// 泳道区域底部 Y（时间轴开始处）
+  /// 画布左端对应的时间戳
+  int get _canvasLeftMs => timeOriginMs;
+
+  /// 画布右端对应的时间戳
+  int _canvasRightMs(Size size) =>
+      timeOriginMs + (size.width / pixelsPerMs).round();
+
+  double _laneAreaTop(Size size) => laneAreaTopOffset + 4;
   double _laneAreaBottom(Size size) => size.height - timeAxisHeight;
 
   @override
@@ -70,7 +74,7 @@ class TimelinePainter extends CustomPainter {
     final bottom = _laneAreaBottom(size);
     for (int i = 0; i < numLanes; i++) {
       if (i % 2 == 0) continue;
-      final y = _laneAreaTop + i * (laneHeight + laneGap);
+      final y = _laneAreaTop(size) + i * (laneHeight + laneGap);
       final h = (y + laneHeight > bottom) ? max(0.0, bottom - y) : laneHeight;
       if (h <= 0) continue;
       canvas.drawRect(
@@ -87,35 +91,37 @@ class TimelinePainter extends CustomPainter {
       ..color = _outlineColor()
       ..strokeWidth = 0.5;
 
+    // 基于全局画布范围计算可见日期
+    final leftMs = _canvasLeftMs;
+    final rightMs = _canvasRightMs(size);
     final startDay = DateTime.fromMillisecondsSinceEpoch(
-      (viewportLeftMs / 86400000).floor() * 86400000,
+      (leftMs / 86400000).floor() * 86400000,
       isUtc: true,
     );
     final endDay = DateTime.fromMillisecondsSinceEpoch(
-      ((viewportRightMs / 86400000).ceil() + 1) * 86400000,
+      ((rightMs / 86400000).ceil() + 2) * 86400000,
       isUtc: true,
     );
 
-    final areaTop = _laneAreaTop;
+    final areaTop = _laneAreaTop(size);
     final areaBottom = _laneAreaBottom(size);
     final axisY = areaBottom + 4;
 
     var day = startDay;
     while (day.isBefore(endDay)) {
-      final x = day.millisecondsSinceEpoch * pixelsPerMs;
+      final x = _toX(day.millisecondsSinceEpoch);
+      if (x < -10 || x > size.width + 10) {
+        day = day.add(const Duration(days: 1));
+        continue;
+      }
 
-      // 垂直线（从泳道顶到时间轴）
       canvas.drawLine(Offset(x, areaTop), Offset(x, axisY), gridPaint);
 
-      // 日期标签
       final tp = TextPainter(
         text: TextSpan(
           text: _dateFormat.format(day.toLocal()),
           style: TextStyle(
-            color: _onSurface(),
-            fontSize: 10,
-            fontWeight: FontWeight.w500,
-          ),
+              color: _onSurface(), fontSize: 10, fontWeight: FontWeight.w500),
         ),
         textDirection: ui.TextDirection.ltr,
       );
@@ -134,13 +140,13 @@ class TimelinePainter extends CustomPainter {
       final assignment = laneMap[task.id];
       if (assignment == null) continue;
 
-      final y = _laneAreaTop + assignment.laneIndex * (laneHeight + laneGap);
+      final y = _laneAreaTop(size) + assignment.laneIndex * (laneHeight + laneGap);
       if (y >= bottom) continue;
 
-      final barHeight = (y + laneHeight > bottom)
-          ? max(12.0, bottom - y)
-          : laneHeight;
+      final barHeight =
+          (y + laneHeight > bottom) ? max(12.0, bottom - y) : laneHeight;
 
+      // 使用引擎已计算的坐标（引擎用 pixelsPerMs 计算）
       final barRect = Rect.fromLTWH(
         assignment.xStart,
         y,
@@ -163,27 +169,22 @@ class TimelinePainter extends CustomPainter {
   // ─── "今天"指示器 ───
 
   void _drawNowIndicator(Canvas canvas, Size size) {
-    final nowX = nowMs * pixelsPerMs;
-    if (nowX < 0 || nowX > size.width) return;
+    final nowX = _toX(nowMs);
+    if (nowX < -20 || nowX > size.width + 20) return;
 
-    final areaTop = _laneAreaTop;
+    final areaTop = _laneAreaTop(size);
     final areaBottom = _laneAreaBottom(size);
 
     final linePaint = Paint()
       ..color = Colors.red
       ..strokeWidth = 2;
-
     canvas.drawLine(Offset(nowX, areaTop), Offset(nowX, areaBottom), linePaint);
 
-    // 标签
     final tp = TextPainter(
       text: const TextSpan(
         text: '今天',
         style: TextStyle(
-          color: Colors.red,
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-        ),
+            color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
       ),
       textDirection: ui.TextDirection.ltr,
     );
@@ -192,16 +193,15 @@ class TimelinePainter extends CustomPainter {
     final labelY = max(0.0, areaTop - 20);
     canvas.drawRect(
       Rect.fromCenter(
-        center: Offset(nowX, labelY),
-        width: tp.width + 10,
-        height: tp.height + 6,
-      ),
+          center: Offset(nowX, labelY),
+          width: tp.width + 10,
+          height: tp.height + 6),
       Paint()..color = Colors.red.withOpacity(0.15),
     );
     tp.paint(canvas, Offset(nowX - tp.width / 2, labelY - tp.height / 2));
   }
 
-  // ─── 时间轴底线 ───
+  // ─── 时间轴 ───
 
   void _drawTimeAxis(Canvas canvas, Size size) {
     final axisY = _laneAreaBottom(size) + 4;
@@ -226,6 +226,7 @@ class TimelinePainter extends CustomPainter {
         laneMap != oldDelegate.laneMap ||
         pixelsPerMs != oldDelegate.pixelsPerMs ||
         nowMs != oldDelegate.nowMs ||
-        laneHeight != oldDelegate.laneHeight;
+        laneHeight != oldDelegate.laneHeight ||
+        timeOriginMs != oldDelegate.timeOriginMs;
   }
 }

@@ -16,27 +16,28 @@ class LaneAssignment {
 }
 
 /// 时间线泳道引擎
-/// 
-/// 负责计算每个任务条在时间线上的位置和泳道
+///
+/// 计算每个任务条在时间线上的位置和泳道。
+/// X 坐标相对于 timeOriginMs 计算。
 class TimelineLaneEngine {
-  /// 像素/毫秒的缩放比例
   final double pixelsPerMs;
-
-  /// 泳道高度（像素）
   final double laneHeight;
+  final int timeOriginMs;
 
   TimelineLaneEngine({
-    this.pixelsPerMs = 0.000008, // ~100px per day
+    this.pixelsPerMs = 0.000008,
     this.laneHeight = 52.0,
+    this.timeOriginMs = 0,
   });
+
+  /// 时间戳 → 相对 X 坐标
+  double _x(int ms) => (ms - timeOriginMs) * pixelsPerMs;
 
   /// 计算所有任务的泳道分配和坐标
   Map<int, LaneAssignment> compute(List<TimelineTask> tasks) {
-    // 按时开始时间的升序排列
     final sorted = List<TimelineTask>.from(tasks)
       ..sort((a, b) => a.timelineStart.compareTo(b.timelineStart));
 
-    // 每条泳道的最后结束坐标（像素）
     final List<double> laneEnds = [];
     final Map<int, LaneAssignment> result = {};
 
@@ -45,24 +46,19 @@ class TimelineLaneEngine {
 
       switch (task.taskType) {
         case TaskType.singleEvent:
-          // 单次事件：在事件时间点居中显示
           final eventMs = task.eventAt ?? task.timelineStart;
-          const halfWidth = 40.0; // 半宽40px，总宽80px
-          xStart = eventMs * pixelsPerMs - halfWidth;
-          xEnd = eventMs * pixelsPerMs + halfWidth;
+          const halfWidth = 40.0;
+          xStart = _x(eventMs) - halfWidth;
+          xEnd = _x(eventMs) + halfWidth;
           break;
         case TaskType.recurringPlan:
-          // 长期计划：从开始到结束
-          xStart = task.timelineStart * pixelsPerMs;
-          xEnd = task.timelineEnd * pixelsPerMs;
-          // 最小宽度80px
+          xStart = _x(task.timelineStart);
+          xEnd = _x(task.timelineEnd);
           if (xEnd - xStart < 80) xEnd = xStart + 80;
           break;
         case TaskType.deadline:
-          // 截止日期：从当前时间到截止时间
-          xStart = task.timelineStart * pixelsPerMs;
-          xEnd = task.timelineEnd * pixelsPerMs;
-          // 最小宽度120px（留空间给箭头）
+          xStart = _x(task.timelineStart);
+          xEnd = _x(task.timelineEnd);
           if (xEnd - xStart < 120) xEnd = xStart + 120;
           break;
       }
@@ -71,7 +67,6 @@ class TimelineLaneEngine {
       int laneIndex = 0;
       for (int i = 0; i < laneEnds.length; i++) {
         if (laneEnds[i] <= xStart + 4) {
-          // 这个泳道空闲（留4px间隙）
           laneIndex = i;
           break;
         }

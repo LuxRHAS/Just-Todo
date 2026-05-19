@@ -6,7 +6,8 @@ import 'timeline_painter.dart';
 
 /// 时间线主视图组件
 ///
-/// 横向无限滚动的Gantt式时间线，支持捏合缩放和双击复位。
+/// 横向滚动的Gantt式时间线，支持捏合缩放和双击复位。
+/// 画布宽度基于所有任务的时间跨度 + 前后各60天边距，确保完整可滚动。
 /// 自适应屏幕高度：时间轴固定在底部，泳道区填满剩余空间。
 class TimelineView extends StatefulWidget {
   final List<TimelineTask> tasks;
@@ -26,28 +27,17 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
   late ScrollController _scrollController;
   late TimelineLaneEngine _laneEngine;
 
-  /// 基准像素/毫秒（约每12小时 = 100px）
   static const double _defaultPixelsPerMs = 100.0 / (12 * 3600000);
-
-  /// 缩放范围
   static const double _minScale = 0.3;
   static const double _maxScale = 5.0;
+  static const double _timeAxisHeight = 50.0;
+  static const int _timeRangePaddingMs = 60 * 86400000; // 前后各60天边距
 
-  /// 当前缩放级别
   double _currentScale = 1.0;
-
-  /// 缩放动画控制器
   AnimationController? _zoomAnimationController;
   Animation<double>? _zoomAnimation;
 
-  /// 固定时间轴高度
-  static const double _timeAxisHeight = 50.0;
-
-  /// 视口预加载范围（前后各30天毫秒）
-  static const int _viewportPaddingMs = 30 * 86400000;
-
   int get _nowMs => DateTime.now().millisecondsSinceEpoch;
-
   double get _pixelsPerMs => _defaultPixelsPerMs * _currentScale;
 
   @override
@@ -56,19 +46,22 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
     _laneEngine = TimelineLaneEngine(
       pixelsPerMs: _pixelsPerMs,
       laneHeight: 48.0,
+      timeOriginMs: _timeOriginMs,
     );
-
-    _scrollController = ScrollController(
-      initialScrollOffset: _nowMs * _defaultPixelsPerMs - 150,
-    );
-
+    _scrollController = ScrollController();
     _zoomAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
-
-    // 每分钟刷新"今天"指示器
+    // 在首帧后滚动到"今天"
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
     Future.delayed(const Duration(seconds: 60), _tick);
+  }
+
+  void _scrollToToday() {
+    if (!_scrollController.hasClients || widget.tasks.isEmpty) return;
+    final todayX = _nowMs * _pixelsPerMs;
+    _scrollController.jumpTo(max(0, todayX - 200));
   }
 
   void _tick() {
@@ -85,30 +78,50 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
     super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant TimelineView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.tasks != widget.tasks) {
-      setState(() {});
-    }
+  // ═══ 计算全局时间范围 ═══
+
+  /// 所有任务的最早时间
+  int get _globalStartMs {
+    if (widget.tasks.isEmpty) return _nowMs - _timeRangePaddingMs;
+    return widget.tasks
+            .map((t) => t.timelineStart)
+            .reduce(min) -
+        _timeRangePaddingMs;
   }
+
+  /// 所有任务的最晚时间（至少到今天+30天）
+  int get _globalEndMs {
+    if (widget.tasks.isEmpty) return _nowMs + _timeRangePaddingMs;
+    return max(
+      widget.tasks.map((t) => t.timelineEnd).reduce(max),
+      _nowMs + 30 * 86400000,
+    ) + _timeRangePaddingMs;
+  }
+
+  /// 全局时间原点（所有坐标的基准）
+  int get _timeOriginMs => _globalStartMs;
+
+  /// 时间戳 → 画布 X 坐标
+  double _toX(int timestampMs) =>
+      (timestampMs - _timeOriginMs) * _pixelsPerMs;
+
+  // ═══ 缩放 ═══
 
   void _applyZoom(double newScale, {required double focalPixelX}) {
     final oldScale = _currentScale;
     final clampedScale = newScale.clamp(_minScale, _maxScale);
-
     if ((clampedScale - oldScale).abs() < 0.001) return;
     if (!_scrollController.hasClients) return;
 
     final focalGlobalX = _scrollController.offset + focalPixelX;
-    final focalTimeMs = focalGlobalX / (_defaultPixelsPerMs * oldScale);
+    final focalTimeMs =
+        (focalGlobalX / (_defaultPixelsPerMs * oldScale) + _timeOriginMs).round();
 
     setState(() => _currentScale = clampedScale);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        final newOffset =
-            focalTimeMs * _defaultPixelsPerMs * clampedScale - focalPixelX;
+        final newOffset = _toX(focalTimeMs) - focalPixelX;
         _scrollController.jumpTo(max(0, newOffset));
       }
     });
@@ -117,7 +130,8 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
   void _animateZoom(double targetScale) {
     final clamped = targetScale.clamp(_minScale, _maxScale);
     _zoomAnimation = Tween(begin: _currentScale, end: clamped).animate(
-      CurvedAnimation(parent: _zoomAnimationController!, curve: Curves.easeInOutCubic),
+      CurvedAnimation(
+          parent: _zoomAnimationController!, curve: Curves.easeInOutCubic),
     );
     _zoomAnimationController!
       ..reset()
@@ -128,73 +142,57 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
   void _handleDoubleTap() => _animateZoom(1.0);
 
   void _handleScaleUpdate(ScaleUpdateDetails details) {
-    _applyZoom(_currentScale * details.scale, focalPixelX: details.localFocalPoint.dx);
+    _applyZoom(_currentScale * details.scale,
+        focalPixelX: details.localFocalPoint.dx);
   }
+
+  // ═══ 构建 ═══
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final theme = Theme.of(context);
 
-    if (widget.tasks.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (widget.tasks.isEmpty) return const SizedBox.shrink();
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // ★ 核心修复：使用LayoutBuilder提供的可用高度
         final viewportWidth = constraints.maxWidth;
         final viewportHeight = constraints.maxHeight;
 
-        // 泳道区域高度 = 可用高度 - 时间轴高度
+        // ── 泳道参数（动态适配可用高度） ──
         final laneAreaHeight = max(100.0, viewportHeight - _timeAxisHeight);
-
-        // 动态计算泳道参数：平均分配或使用默认值
+        const laneGap = 6.0;
+        const minLaneHeight = 28.0;
         final maxLanes = widget.tasks.isEmpty
             ? 1
-            : _laneEngine.compute(widget.tasks).values
-                .fold<int>(0, (m, la) => la.laneIndex > m ? la.laneIndex : m) + 1;
-        const laneGap = 6.0;
-        final laneHeight = max(28.0, (laneAreaHeight / maxLanes) - laneGap);
+            : _laneEngine.compute(widget.tasks).values.fold<int>(
+                  0, (m, la) => la.laneIndex > m ? la.laneIndex : m) + 1;
+        final laneHeight =
+            max(minLaneHeight, (laneAreaHeight / maxLanes) - laneGap);
 
-        // 更新引擎参数
         _laneEngine = TimelineLaneEngine(
           pixelsPerMs: _pixelsPerMs,
           laneHeight: laneHeight,
+          timeOriginMs: _timeOriginMs,
         );
 
-        final scrollOffset = _scrollController.hasClients
-            ? _scrollController.offset
-            : _nowMs * _pixelsPerMs - 150;
+        // ── 全局画布 ──
+        // 基于所有任务的时间跨度，而非视口
+        final totalWidth =
+            (_globalEndMs - _timeOriginMs) * _pixelsPerMs;
 
-        final viewportLeftMs = (scrollOffset / _pixelsPerMs).round();
-        final viewportRightMs =
-            viewportLeftMs + (viewportWidth / _pixelsPerMs).round();
+        // 为所有任务计算泳道分配（不筛选）
+        final laneMap = _laneEngine.compute(widget.tasks);
 
-        final extendedLeft = viewportLeftMs - _viewportPaddingMs;
-        final extendedRight = viewportRightMs + _viewportPaddingMs;
-
-        final visibleTasks = widget.tasks.where((t) {
-          return t.timelineEnd > extendedLeft &&
-              t.timelineStart < extendedRight;
-        }).toList();
-
-        final laneMap = _laneEngine.compute(visibleTasks);
         final scalePercent = (_currentScale * 100).round();
-
-        final totalWidth = max(
-          (extendedRight - extendedLeft) * _pixelsPerMs,
-          viewportWidth * 3,
-        );
-
-        // 泳道区域：高度根据可用空间自动适配
 
         return Stack(
           children: [
-            // 主时间线（水平滚动）
+            // 主时间线
             Positioned.fill(
               child: GestureDetector(
-                onTapUp: (details) => _handleTap(details, laneMap, scrollOffset),
+                onTapUp: (details) => _handleTap(details, laneMap),
                 onDoubleTap: _handleDoubleTap,
                 onScaleStart: (_) {},
                 onScaleUpdate: _handleScaleUpdate,
@@ -203,32 +201,31 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   child: SizedBox(
-                    width: totalWidth,
+                    width: max(totalWidth, viewportWidth),
                     height: viewportHeight,
                     child: CustomPaint(
                       painter: TimelinePainter(
-                        tasks: visibleTasks,
+                        tasks: widget.tasks,
                         laneMap: laneMap,
                         pixelsPerMs: _pixelsPerMs,
                         laneHeight: laneHeight,
                         laneGap: laneGap,
                         timeAxisHeight: _timeAxisHeight,
                         laneAreaTopOffset: 0.0,
-                        viewportLeftMs: extendedLeft.toDouble(),
-                        viewportRightMs: extendedRight.toDouble(),
+                        timeOriginMs: _timeOriginMs,
                         isDark: isDark,
                         nowMs: _nowMs,
                       ),
-                      size: Size(totalWidth, viewportHeight),
+                      size: Size(max(totalWidth, viewportWidth), viewportHeight),
                     ),
                   ),
                 ),
               ),
             ),
 
-            // 缩放控件（右下角，不参与横向滚动）
+            // 缩放控件（左下角）
             Positioned(
-              right: 12,
+              left: 12,
               bottom: 12 + _timeAxisHeight / 2,
               child: _buildZoomControls(theme, scalePercent),
             ),
@@ -245,57 +242,51 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
+              color: Colors.black.withOpacity(0.1),
+              blurRadius: 8,
+              offset: const Offset(0, 2)),
         ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _ZoomButton(
-            icon: Icons.remove,
-            onTap: () => _animateZoom(_currentScale / 1.5),
-            theme: theme,
-          ),
+              icon: Icons.remove,
+              onTap: () => _animateZoom(_currentScale / 1.5),
+              theme: theme),
           GestureDetector(
             onTap: () => _animateZoom(1.0),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                '$scalePercent%',
-                style: theme.textTheme.labelMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              child: Text('$scalePercent%',
+                  style: theme.textTheme.labelMedium
+                      ?.copyWith(fontWeight: FontWeight.w600)),
             ),
           ),
           _ZoomButton(
-            icon: Icons.add,
-            onTap: () => _animateZoom(_currentScale * 1.5),
-            theme: theme,
-          ),
+              icon: Icons.add,
+              onTap: () => _animateZoom(_currentScale * 1.5),
+              theme: theme),
         ],
       ),
     );
   }
 
-  void _handleTap(
-    TapUpDetails details,
-    Map<int, LaneAssignment> laneMap,
-    double scrollOffset,
-  ) {
-    final tapX = details.localPosition.dx + scrollOffset;
+  void _handleTap(TapUpDetails details, Map<int, LaneAssignment> laneMap) {
+    if (!_scrollController.hasClients) return;
+    final tapX =
+        details.localPosition.dx + _scrollController.offset;
     final tapY = details.localPosition.dy;
 
     const topPadding = 8.0;
     const laneGap = 6.0;
     final maxLanes = laneMap.isEmpty
         ? 1
-        : laneMap.values.fold<int>(0, (m, la) => la.laneIndex > m ? la.laneIndex : m) + 1;
-    final viewportHeight = context.findRenderObject() is RenderBox
-        ? (context.findRenderObject() as RenderBox).size.height
-        : 600.0;
+        : laneMap.values
+                .fold<int>(0, (m, la) => la.laneIndex > m ? la.laneIndex : m) +
+            1;
+    final viewportHeight =
+        (context.findRenderObject() as RenderBox?)?.size.height ?? 600.0;
     final laneAreaHeight = max(100.0, viewportHeight - _timeAxisHeight);
     final laneHeight = max(28.0, (laneAreaHeight / maxLanes) - laneGap);
 
@@ -306,7 +297,8 @@ class _TimelineViewState extends State<TimelineView> with TickerProviderStateMix
           tapY <= laneY + laneHeight &&
           tapX >= la.xStart &&
           tapX <= la.xEnd) {
-        final task = widget.tasks.where((t) => t.id == la.taskId).firstOrNull;
+        final task =
+            widget.tasks.where((t) => t.id == la.taskId).firstOrNull;
         if (task != null) {
           widget.onTaskTap?.call(task);
           return;
@@ -320,8 +312,8 @@ class _ZoomButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final ThemeData theme;
-
-  const _ZoomButton({required this.icon, required this.onTap, required this.theme});
+  const _ZoomButton(
+      {required this.icon, required this.onTap, required this.theme});
 
   @override
   Widget build(BuildContext context) {
@@ -332,7 +324,8 @@ class _ZoomButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         child: Padding(
           padding: const EdgeInsets.all(8),
-          child: Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          child:
+              Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
         ),
       ),
     );
