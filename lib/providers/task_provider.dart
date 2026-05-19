@@ -1,16 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/task.dart';
-import '../services/rust_bridge.dart';
+import '../repositories/task_repository.dart';
 
-/// 时间线任务列表（自动刷新）
+final _repo = TaskRepository();
+
+/// 时间线任务列表
 final timelineTasksProvider = FutureProvider<List<TimelineTask>>((ref) async {
-  final data = await RustBridge.getTimelineTasks();
+  final data = await _repo.getTimelineTasks();
   return data.map((json) => TimelineTask.fromJson(json)).toList();
 });
 
 /// 所有任务列表
 final allTasksProvider = FutureProvider<List<Task>>((ref) async {
-  final data = await RustBridge.getAllTasks(includeCompleted: true);
+  final data = await _repo.getAllTasks(includeCompleted: true);
   return data.map((json) => Task.fromJson(json)).toList();
 });
 
@@ -32,14 +34,13 @@ class TaskController extends StateNotifier<AsyncValue<void>> {
   }) async {
     state = const AsyncValue.loading();
     try {
-      await RustBridge.createTask(
+      await _repo.createTask(
         title: title,
         description: description,
         taskType: taskType.apiValue,
         detailJson: detailJson,
       );
       state = const AsyncValue.data(null);
-      // 刷新列表
       _ref.invalidate(timelineTasksProvider);
       _ref.invalidate(allTasksProvider);
     } catch (e, st) {
@@ -49,32 +50,24 @@ class TaskController extends StateNotifier<AsyncValue<void>> {
 
   /// 删除任务
   Future<bool> deleteTask(int taskId) async {
-    try {
-      final success = await RustBridge.deleteTask(taskId);
-      if (success) {
-        _ref.invalidate(timelineTasksProvider);
-        _ref.invalidate(allTasksProvider);
-      }
-      return success;
-    } catch (e) {
-      return false;
+    final success = await _repo.deleteTask(taskId);
+    if (success) {
+      _ref.invalidate(timelineTasksProvider);
+      _ref.invalidate(allTasksProvider);
     }
+    return success;
   }
 
   /// 切换完成状态
   Future<void> toggleComplete(Task task) async {
-    try {
-      await RustBridge.updateTask(
-        id: task.id,
-        title: task.title,
-        description: task.description,
-        completed: !task.completed,
-      );
-      _ref.invalidate(timelineTasksProvider);
-      _ref.invalidate(allTasksProvider);
-    } catch (e) {
-      // 处理错误
-    }
+    await _repo.updateTask(
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      completed: !task.completed,
+    );
+    _ref.invalidate(timelineTasksProvider);
+    _ref.invalidate(allTasksProvider);
   }
 
   /// 更新任务
@@ -84,18 +77,14 @@ class TaskController extends StateNotifier<AsyncValue<void>> {
     required String description,
     required bool completed,
   }) async {
-    try {
-      await RustBridge.updateTask(
-        id: id,
-        title: title,
-        description: description,
-        completed: completed,
-      );
-      _ref.invalidate(timelineTasksProvider);
-      _ref.invalidate(allTasksProvider);
-    } catch (e) {
-      // 处理错误
-    }
+    await _repo.updateTask(
+      id: id,
+      title: title,
+      description: description,
+      completed: completed,
+    );
+    _ref.invalidate(timelineTasksProvider);
+    _ref.invalidate(allTasksProvider);
   }
 }
 
