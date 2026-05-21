@@ -4,11 +4,6 @@ import '../../models/task.dart';
 import 'timeline_lane_engine.dart';
 import 'timeline_painter.dart';
 
-/// 时间线主视图 — 中央横轴 + 紧凑横条 + 一周~一年缩放
-///
-/// - 默认比例下屏幕约显示 30 天
-/// - 最大缩放 (4.3x): 屏幕显示约 7 天
-/// - 最小缩放 (0.08x): 屏幕显示约 365 天
 class TimelineView extends StatefulWidget {
   final List<TimelineTask> tasks;
   final void Function(TimelineTask task)? onTaskTap;
@@ -23,18 +18,18 @@ class _TimelineViewState extends State<TimelineView>
   late ScrollController _scrollController;
   late TimelineLaneEngine _laneEngine;
 
-  /// 基准比例: 1 天 ≈ (screenWidth / 30) px
-  /// 30天 = screenWidth, px/ms = screenWidth / (30*86400000)
-  static const double _defaultPixelsPerMs = 360.0 / (30 * 86400000); // ≈1.39e-7
-
-  static const double _minScale = 0.08;  // 约 365 天 / 屏
-  static const double _maxScale = 4.3;   // 约 7 天 / 屏
+  static const double _defaultPixelsPerMs = 360.0 / (30 * 86400000);
+  static const double _minScale = 0.08;
+  static const double _maxScale = 4.3;
   static const double _timeAxisTotal = 40.0;
-  static const int _timeRangePaddingMs = 90 * 86400000; // 前后各 90 天
+  static const int _timeRangePaddingMs = 90 * 86400000;
 
   double _currentScale = 1.0;
   AnimationController? _zoomAnimationController;
   Animation<double>? _zoomAnimation;
+
+  // 修复 3: 用 onTapDown 记录位置，onTap 触发点击
+  Offset? _lastTapPosition;
 
   int get _nowMs => DateTime.now().millisecondsSinceEpoch;
   double get _pixelsPerMs => _defaultPixelsPerMs * _currentScale;
@@ -48,7 +43,6 @@ class _TimelineViewState extends State<TimelineView>
     _zoomAnimationController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 250));
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
-    // 每分钟刷新 today 指示器位置
     Future.delayed(const Duration(seconds: 60), _tick);
   }
 
@@ -83,7 +77,7 @@ class _TimelineViewState extends State<TimelineView>
     super.dispose();
   }
 
-  // ═══ 缩放 ═══
+  // ═══ 缩放 (降低灵敏度) ═══
 
   void _applyZoom(double newScale, {required double focalPixelX}) {
     final oldScale = _currentScale;
@@ -104,6 +98,13 @@ class _TimelineViewState extends State<TimelineView>
     });
   }
 
+  void _handleScaleUpdate(ScaleUpdateDetails d) {
+    // 修复 2: 增量式缩放，0.35 倍灵敏度，手感更稳
+    final delta = d.scale - 1.0;
+    final factor = 1.0 + delta * 0.35;
+    _applyZoom(_currentScale * factor, focalPixelX: d.localFocalPoint.dx);
+  }
+
   void _animateZoom(double targetScale) {
     final clamped = targetScale.clamp(_minScale, _maxScale);
     _zoomAnimation = Tween(begin: _currentScale, end: clamped).animate(
@@ -117,8 +118,18 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _handleDoubleTap() => _animateZoom(1.0);
-  void _handleScaleUpdate(ScaleUpdateDetails d) =>
-      _applyZoom(_currentScale * d.scale, focalPixelX: d.localFocalPoint.dx);
+
+  // 修复 3: onTapDown + onTap 替代 onTapUp，确保点击可识别
+  void _handleTapDown(TapDownDetails d) {
+    _lastTapPosition = d.localPosition;
+  }
+
+  void _handleTap() {
+    if (_lastTapPosition == null) return;
+    final pos = _lastTapPosition!;
+    _lastTapPosition = null;
+    _doTap(pos);
+  }
 
   // ═══ 构建 ═══
 
@@ -133,13 +144,11 @@ class _TimelineViewState extends State<TimelineView>
         final viewportWidth = constraints.maxWidth;
         final viewportHeight = constraints.maxHeight;
 
-        // ── 泳道参数：紧凑横条，允许压缩到很薄 ──
         const laneGap = 3.0;
         const minLaneHeight = 18.0;
 
         final tempEngine = TimelineLaneEngine(
-            pixelsPerMs: _pixelsPerMs,
-            laneHeight: minLaneHeight,
+            pixelsPerMs: _pixelsPerMs, laneHeight: minLaneHeight,
             timeOriginMs: _timeOriginMs);
         final tempResult = tempEngine.compute(widget.tasks);
         final totalLanes =
@@ -147,13 +156,11 @@ class _TimelineViewState extends State<TimelineView>
 
         final availableForLanes = viewportHeight - _timeAxisTotal;
         final laneHeight = totalLanes > 0
-            ? (availableForLanes / totalLanes - laneGap)
-                .clamp(minLaneHeight, 48.0)
+            ? (availableForLanes / totalLanes - laneGap).clamp(minLaneHeight, 48.0)
             : 48.0;
 
         _laneEngine = TimelineLaneEngine(
-            pixelsPerMs: _pixelsPerMs,
-            laneHeight: laneHeight,
+            pixelsPerMs: _pixelsPerMs, laneHeight: laneHeight,
             timeOriginMs: _timeOriginMs);
         final laneResult = _laneEngine.compute(widget.tasks);
 
@@ -165,7 +172,8 @@ class _TimelineViewState extends State<TimelineView>
         return Stack(children: [
           Positioned.fill(
             child: GestureDetector(
-              onTapUp: (d) => _handleTap(d, laneResult, laneHeight, laneGap),
+              onTapDown: _handleTapDown,
+              onTap: _handleTap,
               onDoubleTap: _handleDoubleTap,
               onScaleUpdate: _handleScaleUpdate,
               child: SingleChildScrollView(
@@ -184,6 +192,7 @@ class _TimelineViewState extends State<TimelineView>
                       laneGap: laneGap,
                       timeAxisTotal: _timeAxisTotal,
                       timeOriginMs: _timeOriginMs,
+                      viewportWidth: viewportWidth,
                       isDark: isDark,
                       nowMs: _nowMs,
                     ),
@@ -210,9 +219,7 @@ class _TimelineViewState extends State<TimelineView>
         color: theme.colorScheme.surfaceContainerHighest.withOpacity(0.92),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 8,
+          BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8,
               offset: const Offset(0, 2))
         ],
       ),
@@ -232,16 +239,25 @@ class _TimelineViewState extends State<TimelineView>
     );
   }
 
-  void _handleTap(TapUpDetails details, TimelineLaneResult laneResult,
-      double laneH, double laneGap) {
+  void _doTap(Offset localPos) {
     if (!_scrollController.hasClients) return;
-    final tapX = details.localPosition.dx + _scrollController.offset;
-    final tapY = details.localPosition.dy;
-    final axisY =
-        (context.findRenderObject() as RenderBox?)?.size.height ?? 600.0 / 2;
+    final tapX = localPos.dx + _scrollController.offset;
+    final tapY = localPos.dy;
+
+    // 用实际 laneHeight 和 laneGap 计算
+    const laneGap = 3.0;
+    final box = (context.findRenderObject() as RenderBox?)?.size;
+    final viewportH = box?.height ?? 600.0;
+    final axisY = viewportH / 2;
+
+    final tempEngine = TimelineLaneEngine(
+        pixelsPerMs: _pixelsPerMs, laneHeight: 18.0, timeOriginMs: _timeOriginMs);
+    final tempResult = tempEngine.compute(widget.tasks);
+    final totalLanes = tempResult.aboveLaneCount + tempResult.belowLaneCount + 1;
+    final laneH = ((viewportH - _timeAxisTotal) / totalLanes - laneGap).clamp(18.0, 48.0);
 
     for (final task in widget.tasks) {
-      final la = laneResult.forTask(task.id);
+      final la = tempResult.forTask(task.id);
       if (la == null) continue;
       final isAbove = task.position != 'below';
       final y = isAbove
