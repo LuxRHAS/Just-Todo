@@ -29,9 +29,14 @@ class _TimelineViewState extends State<TimelineView>
   Animation<double>? _an;
   Offset? _tap;
 
-  // 捏合起始快照（解决居中缩放失效根因）
+  // 捏合起始快照
   double _ps = 1.0;
   double _po = 0.0;
+
+  // 泳道缓存（避免每帧重建时重复计算）
+  TimelineLaneResult? _cr;
+  double _crS = -1;
+  double _crH = -1;
 
   int get _nw => DateTime.now().millisecondsSinceEpoch;
   double get _ppm => _dpm * _s;
@@ -49,6 +54,12 @@ class _TimelineViewState extends State<TimelineView>
   double _t2x(int ms, double scale) => (ms - _t0) * _dpm * scale;
 
   @override
+  void didUpdateWidget(TimelineView o) {
+    super.didUpdateWidget(o);
+    if (o.tasks != widget.tasks) _cr = null;
+  }
+
+  @override
   void initState() {
     super.initState();
     _le = TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: 32, timeOriginMs: 0);
@@ -64,7 +75,7 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _tick() {
-    Future.delayed(const Duration(seconds: 60), () {
+    Future.delayed(const Duration(seconds: 120), () {
       if (mounted) { setState(() {}); _tick(); }
     });
   }
@@ -143,14 +154,18 @@ class _TimelineViewState extends State<TimelineView>
     }
   }
 
-  // ═══ 泳道 ═══
+  // ═══ 泳道（带缓存） ═══
 
   TimelineLaneResult _lr(double vh) {
+    if (_cr != null && _crS == _s && _crH == vh) return _cr!;
     final pr = TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: 18, timeOriginMs: _t0)
         .compute(widget.tasks);
     final lh = _lh(vh, pr);
     _le = TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: lh, timeOriginMs: _t0);
-    return _le.compute(widget.tasks);
+    _cr = _le.compute(widget.tasks);
+    _crS = _s;
+    _crH = vh;
+    return _cr!;
   }
 
   double _lh(double vh, TimelineLaneResult lr) {

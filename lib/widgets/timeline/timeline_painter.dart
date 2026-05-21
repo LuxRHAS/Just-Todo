@@ -70,10 +70,10 @@ class TimelinePainter extends CustomPainter {
     }
   }
 
-  // ═══ 周分界线（浅绿，仅月视图可见天数30-90时显示） ═══
+  // ═══ 周分界线（浅绿，月视图及更大缩放都显示） ═══
   void _drawWeekLines(Canvas c, Size s) {
     final vd = viewportWidth / max(pixelsPerMs * 86400000, 1e-9);
-    if (vd < 30 || vd > 90) return; // 仅在月视图范围
+    if (vd > 90) return; // 季视图以上不显示周线
 
     final wp = Paint()..color = const Color(0x3081C784)..strokeWidth = 0.8;
     final lm = timeOriginMs;
