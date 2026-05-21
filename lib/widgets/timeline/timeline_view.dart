@@ -103,15 +103,18 @@ class _TimelineViewState extends State<TimelineView>
     _zoom(_ps * f, fromScale: _ps, fromOffset: _po, focalX: vpw / 2);
   }
 
-  // ═══ 按钮动画 ═══
+  // ═══ 按钮动画（每帧调_zoom保持中心不变） ═══
 
   void _animZoom(double tgt) {
     final cl = tgt.clamp(_minS, _maxS);
+    final fromS = _s;
+    final fromO = _sc.hasClients ? _sc.offset : 0.0;
+    final vw = (context.findRenderObject() as RenderBox?)?.size.width ?? 360.0;
     _an = Tween(begin: _s, end: cl).animate(
         CurvedAnimation(parent: _ac!, curve: Curves.easeInOutCubic));
     _ac!..reset()..forward();
     _an!.addListener(() {
-      setState(() => _s = _an!.value);
+      _zoom(_an!.value, fromScale: fromS, fromOffset: fromO, focalX: vw / 2);
     });
   }
 

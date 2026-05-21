@@ -44,11 +44,12 @@ class TimelinePainter extends CustomPainter {
   Color _on() => isDark ? Colors.white70 : Colors.black54;
   Color _ol() => isDark ? Colors.white.withOpacity(0.2) : Colors.black.withOpacity(0.2);
 
-  // ═══ 修复 3: 月分界线（浅蓝细线） ═══
+  // ═══ 月分界线（浅蓝）+ 年份分界线（浅红） ═══
   void _drawMonthLines(Canvas c, Size s) {
     final lm = timeOriginMs;
     final rm = timeOriginMs + (s.width / max(pixelsPerMs, 1e-9)).round();
     final mp = Paint()..color = const Color(0x3081D4FA)..strokeWidth = 1.0;
+    final yp = Paint()..color = const Color(0x30E57373)..strokeWidth = 1.5;
 
     var m = DateTime.fromMillisecondsSinceEpoch(
         (lm / 86400000).floor() * 86400000, isUtc: true);
@@ -56,11 +57,12 @@ class TimelinePainter extends CustomPainter {
         ((rm / 86400000).ceil() + 2) * 86400000, isUtc: true);
 
     while (m.isBefore(end)) {
-      if (m.day == 1 || m == DateTime.fromMillisecondsSinceEpoch(
-          (lm / 86400000).floor() * 86400000, isUtc: true)) {
-        final x = _x(m.millisecondsSinceEpoch);
-        if (x >= -5 && x <= s.width + 5) {
-          c.drawLine(Offset(x, 0), Offset(x, s.height), mp);
+      final x = _x(m.millisecondsSinceEpoch);
+      if (x >= -5 && x <= s.width + 5 && m.day == 1) {
+        if (m.month == 1) {
+          c.drawLine(Offset(x, 0), Offset(x, s.height), yp); // 年线红
+        } else {
+          c.drawLine(Offset(x, 0), Offset(x, s.height), mp); // 月线蓝
         }
       }
       m = DateTime(m.year, m.month + 1, 1, 0, 0, 0, 0, 0);
