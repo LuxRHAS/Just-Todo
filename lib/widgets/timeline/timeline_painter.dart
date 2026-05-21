@@ -34,6 +34,7 @@ class TimelinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     _drawMonthLines(canvas, size);
+    _drawWeekLines(canvas, size);
     _drawAxis(canvas, size);
     _drawDateLabels(canvas, size);
     _drawBars(canvas, size, laneResult.above, true);
@@ -66,6 +67,34 @@ class TimelinePainter extends CustomPainter {
         }
       }
       m = DateTime(m.year, m.month + 1, 1, 0, 0, 0, 0, 0);
+    }
+  }
+
+  // ═══ 周分界线（浅绿，仅月视图可见天数30-90时显示） ═══
+  void _drawWeekLines(Canvas c, Size s) {
+    final vd = viewportWidth / max(pixelsPerMs * 86400000, 1e-9);
+    if (vd < 30 || vd > 90) return; // 仅在月视图范围
+
+    final wp = Paint()..color = const Color(0x3081C784)..strokeWidth = 0.8;
+    final lm = timeOriginMs;
+    final rm = timeOriginMs + (s.width / max(pixelsPerMs, 1e-9)).round();
+
+    // 找到一个最近的周一作为起点（ISO周一 = 4 - (weekday%7) 的偏移）
+    var d = DateTime.fromMillisecondsSinceEpoch(
+        (lm / 86400000).floor() * 86400000, isUtc: true);
+    // 周一: weekday=1 (DateTime.monday=1)
+    while (d.weekday != DateTime.monday) {
+      d = d.add(const Duration(days: 1));
+    }
+    final end = DateTime.fromMillisecondsSinceEpoch(
+        ((rm / 86400000).ceil() + 2) * 86400000, isUtc: true);
+
+    while (d.isBefore(end)) {
+      final x = _x(d.millisecondsSinceEpoch);
+      if (x >= -5 && x <= s.width + 5) {
+        c.drawLine(Offset(x, 0), Offset(x, s.height), wp);
+      }
+      d = d.add(const Duration(days: 7));
     }
   }
 

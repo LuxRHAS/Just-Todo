@@ -84,11 +84,9 @@ class _TimelineViewState extends State<TimelineView>
     final ct = (cx / (_dpm * fromScale) + _t0).round();
 
     setState(() => _s = ns);
-
+    // 同步跳转：避免 addPostFrameCallback 延迟一帧导致视觉抽动
     final nOff = max(0.0, _t2x(ct, ns) - focalX);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_sc.hasClients) _sc.jumpTo(nOff);
-    });
+    if (_sc.hasClients) _sc.jumpTo(nOff);
   }
 
   // ═══ 捏合 ═══
