@@ -13,277 +13,290 @@ class TimelineView extends StatefulWidget {
   State<TimelineView> createState() => _TimelineViewState();
 }
 
-class _TimelineViewState extends State<TimelineView>
-    with TickerProviderStateMixin {
+class _TimelineViewState extends State<TimelineView> {
   late ScrollController _scrollController;
   late TimelineLaneEngine _laneEngine;
 
-  static const double _defaultPixelsPerMs = 360.0 / (30 * 86400000);
+  static const double _dPxPerMs = 360.0 / (30 * 86400000);
   static const double _minScale = 0.08;
   static const double _maxScale = 4.3;
-  static const double _timeAxisTotal = 40.0;
-  static const int _timeRangePaddingMs = 90 * 86400000;
+  static const double _axisH = 40.0;
+  static const int _padMs = 90 * 86400000;
 
-  double _currentScale = 1.0;
-  AnimationController? _zoomAnimationController;
-  Animation<double>? _zoomAnimation;
+  double _scale = 1.0;
+  Offset? _tapPos;
 
-  // 修复 3: 用 onTapDown 记录位置，onTap 触发点击
-  Offset? _lastTapPosition;
+  // 缓存：避免每次 build 重复计算
+  TimelineLaneResult? _cachedLaneResult;
+  double _cachedLaneHeight = 0;
+  double _cachedPpm = 0;
+  List<TimelineTask>? _cachedTasks;
 
-  int get _nowMs => DateTime.now().millisecondsSinceEpoch;
-  double get _pixelsPerMs => _defaultPixelsPerMs * _currentScale;
+  int get _now => DateTime.now().millisecondsSinceEpoch;
+  double get _ppm => _dPxPerMs * _scale;
+
+  int get _t0 {
+    if (widget.tasks.isEmpty) return _now - _padMs;
+    return widget.tasks.map((t) => t.timelineStart).reduce(min) - _padMs;
+  }
+
+  int get _tEnd {
+    if (widget.tasks.isEmpty) return _now + _padMs;
+    return max(widget.tasks.map((t) => t.timelineEnd).reduce(max),
+        _now + 90 * 86400000) + _padMs;
+  }
 
   @override
   void initState() {
     super.initState();
-    _laneEngine = TimelineLaneEngine(
-        pixelsPerMs: _pixelsPerMs, laneHeight: 32.0, timeOriginMs: 0);
+    _laneEngine = TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: 32, timeOriginMs: 0);
     _scrollController = ScrollController();
-    _zoomAnimationController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 250));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
-    Future.delayed(const Duration(seconds: 60), _tick);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _goToday());
+    _tick();
   }
 
-  int get _timeOriginMs {
-    if (widget.tasks.isEmpty) return _nowMs - _timeRangePaddingMs;
-    return widget.tasks.map((t) => t.timelineStart).reduce(min) -
-        _timeRangePaddingMs;
-  }
-
-  int get _globalEndMs {
-    if (widget.tasks.isEmpty) return _nowMs + _timeRangePaddingMs;
-    return max(widget.tasks.map((t) => t.timelineEnd).reduce(max),
-        _nowMs + 90 * 86400000) + _timeRangePaddingMs;
-  }
-
-  void _scrollToToday() {
+  void _goToday() {
     if (!_scrollController.hasClients || widget.tasks.isEmpty) return;
-    _scrollController.jumpTo(
-        max(0.0, (_nowMs - _timeOriginMs) * _pixelsPerMs - 200));
+    _scrollController.jumpTo(max(0.0, (_now - _t0) * _ppm - 200));
   }
 
   void _tick() {
-    if (!mounted) return;
-    setState(() {});
-    Future.delayed(const Duration(seconds: 60), _tick);
+    Future.delayed(const Duration(seconds: 60), () {
+      if (mounted) { setState(() {}); _tick(); }
+    });
   }
 
   @override
   void dispose() {
-    _zoomAnimationController?.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  // ═══ 缩放 (降低灵敏度) ═══
+  @override
+  void didUpdateWidget(TimelineView old) {
+    super.didUpdateWidget(old);
+    if (old.tasks != widget.tasks) _cachedLaneResult = null;
+  }
 
-  void _applyZoom(double newScale, {required double focalPixelX}) {
-    final oldScale = _currentScale;
-    final clampedScale = newScale.clamp(_minScale, _maxScale);
-    if ((clampedScale - oldScale).abs() < 0.001 || !_scrollController.hasClients) {
-      return;
-    }
-    final focalGlobalX = _scrollController.offset + focalPixelX;
-    final focalTimeMs =
-        (focalGlobalX / (_defaultPixelsPerMs * oldScale) + _timeOriginMs).round();
-    setState(() => _currentScale = clampedScale);
+  // ═══ 居中缩放 ═══
+
+  void _zoom(double factor, Size viewport) {
+    final old = _scale;
+    final ns = (_scale * factor).clamp(_minScale, _maxScale);
+    if ((ns - old).abs() < 0.001 || !_scrollController.hasClients) return;
+
+    // 屏幕中点的全局X
+    final cx = _scrollController.offset + viewport.width / 2;
+    // 中点对应的时间戳
+    final ct = (cx / (_dPxPerMs * old) + _t0).round();
+
+    setState(() {
+      _scale = ns;
+      _cachedLaneResult = null; // 缩放变化需重算泳道
+    });
+
+    // 跳转到保持中点不变
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(max(0.0,
-            (focalTimeMs - _timeOriginMs) * _defaultPixelsPerMs * clampedScale -
-                focalPixelX));
+            (ct - _t0) * _dPxPerMs * ns - viewport.width / 2));
       }
     });
   }
 
-  void _handleScaleUpdate(ScaleUpdateDetails d) {
-    // 修复 2: 增量式缩放，0.35 倍灵敏度，手感更稳
+  void _handleScaleUpdate(ScaleUpdateDetails d, Size vp) {
     final delta = d.scale - 1.0;
     final factor = 1.0 + delta * 0.35;
-    _applyZoom(_currentScale * factor, focalPixelX: d.localFocalPoint.dx);
+    _zoom(factor, vp);
   }
 
-  void _animateZoom(double targetScale) {
-    final clamped = targetScale.clamp(_minScale, _maxScale);
-    _zoomAnimation = Tween(begin: _currentScale, end: clamped).animate(
-        CurvedAnimation(
-            parent: _zoomAnimationController!, curve: Curves.easeInOutCubic));
-    _zoomAnimationController!
-      ..reset()
-      ..forward();
-    _zoomAnimation!.addListener(
-        () => setState(() => _currentScale = _zoomAnimation!.value));
+  void _handleDoubleTap(Size vp) {
+    const target = 1.0;
+    if ((target - _scale).abs() < 0.001) return;
+    _zoom(target / _scale, vp);
   }
 
-  void _handleDoubleTap() => _animateZoom(1.0);
+  // ═══ 点击 ═══
 
-  // 修复 3: onTapDown + onTap 替代 onTapUp，确保点击可识别
-  void _handleTapDown(TapDownDetails d) {
-    _lastTapPosition = d.localPosition;
+  void _onTapDown(TapDownDetails d) => _tapPos = d.localPosition;
+
+  void _onTap() {
+    final p = _tapPos;
+    if (p == null || !_scrollController.hasClients) return;
+    _tapPos = null;
+
+    final x = p.dx + _scrollController.offset;
+    final y = p.dy;
+    final box = context.findRenderObject() as RenderBox?;
+    final vpH = box?.size.height ?? 600;
+    final ay = vpH / 2;
+
+    final lr = _computeLanes(vpH);
+
+    for (final t in widget.tasks) {
+      final a = lr.forTask(t.id);
+      if (a == null) continue;
+      final isAbove = t.position != 'below';
+      final laneH = _laneH(vpH, lr);
+      final by = isAbove
+          ? ay - (a.laneIndex + 1) * (laneH + 3)
+          : ay + a.laneIndex * (laneH + 3) + _axisH / 2;
+      if (y >= by && y <= by + laneH && x >= a.xStart && x <= a.xEnd) {
+        widget.onTaskTap?.call(t);
+        return;
+      }
+    }
   }
 
-  void _handleTap() {
-    if (_lastTapPosition == null) return;
-    final pos = _lastTapPosition!;
-    _lastTapPosition = null;
-    _doTap(pos);
+  // ═══ 泳道计算（缓存） ═══
+
+  double _laneH(double vpH, TimelineLaneResult lr) {
+    final total = lr.aboveLaneCount + lr.belowLaneCount + 1;
+    return total > 0
+        ? ((vpH - _axisH) / total - 3.0).clamp(18.0, 48.0)
+        : 48.0;
+  }
+
+  TimelineLaneResult _computeLanes(double vpH) {
+    if (_cachedLaneResult != null &&
+        _cachedLaneHeight == vpH &&
+        _cachedPpm == _ppm &&
+        _cachedTasks == widget.tasks) {
+      return _cachedLaneResult!;
+    }
+
+    final laneH = _laneH(vpH, TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: 18, timeOriginMs: _t0)
+        .compute(widget.tasks));
+
+    _laneEngine = TimelineLaneEngine(pixelsPerMs: _ppm, laneHeight: laneH, timeOriginMs: _t0);
+    _cachedLaneResult = _laneEngine.compute(widget.tasks);
+    _cachedLaneHeight = vpH;
+    _cachedPpm = _ppm;
+    _cachedTasks = widget.tasks;
+    return _cachedLaneResult!;
   }
 
   // ═══ 构建 ═══
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     if (widget.tasks.isEmpty) return const SizedBox.shrink();
 
-    return RepaintBoundary(
-      child: LayoutBuilder(builder: (context, constraints) {
-        final viewportWidth = constraints.maxWidth;
-        final viewportHeight = constraints.maxHeight;
+    return LayoutBuilder(builder: (ctx, c) {
+      final vpw = c.maxWidth;
+      final vph = c.maxHeight;
 
-        const laneGap = 3.0;
-        const minLaneHeight = 18.0;
+      final lr = _computeLanes(vph);
+      final laneH = _laneH(vph, lr);
+      final tw = max((_tEnd - _t0) * _ppm, vpw);
+      final sp = (_scale * 100).round();
 
-        final tempEngine = TimelineLaneEngine(
-            pixelsPerMs: _pixelsPerMs, laneHeight: minLaneHeight,
-            timeOriginMs: _timeOriginMs);
-        final tempResult = tempEngine.compute(widget.tasks);
-        final totalLanes =
-            tempResult.aboveLaneCount + tempResult.belowLaneCount + 1;
+      // 日期标签提示文字
+      final visibleDays = vpw / max(_ppm * 86400000, 1e-9);
+      final labelHint = visibleDays > 240 ? '年视图'
+          : visibleDays > 120 ? '半年视图'
+          : visibleDays > 60 ? '季视图'
+          : visibleDays > 30 ? '月视图'
+          : visibleDays > 14 ? '双周视图'
+          : visibleDays > 7  ? '周视图'
+          : visibleDays > 3  ? '半周视图'
+          : '日视图';
 
-        final availableForLanes = viewportHeight - _timeAxisTotal;
-        final laneHeight = totalLanes > 0
-            ? (availableForLanes / totalLanes - laneGap).clamp(minLaneHeight, 48.0)
-            : 48.0;
-
-        _laneEngine = TimelineLaneEngine(
-            pixelsPerMs: _pixelsPerMs, laneHeight: laneHeight,
-            timeOriginMs: _timeOriginMs);
-        final laneResult = _laneEngine.compute(widget.tasks);
-
-        final totalWidth = max(
-            (_globalEndMs - _timeOriginMs) * _pixelsPerMs, viewportWidth);
-
-        final scalePercent = (_currentScale * 100).round();
-
-        return Stack(children: [
-          Positioned.fill(
-            child: GestureDetector(
-              onTapDown: _handleTapDown,
-              onTap: _handleTap,
-              onDoubleTap: _handleDoubleTap,
-              onScaleUpdate: _handleScaleUpdate,
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: SizedBox(
-                  width: totalWidth,
-                  height: viewportHeight,
-                  child: CustomPaint(
-                    painter: TimelinePainter(
-                      tasks: widget.tasks,
-                      laneResult: laneResult,
-                      pixelsPerMs: _pixelsPerMs,
-                      laneHeight: laneHeight,
-                      laneGap: laneGap,
-                      timeAxisTotal: _timeAxisTotal,
-                      timeOriginMs: _timeOriginMs,
-                      viewportWidth: viewportWidth,
-                      isDark: isDark,
-                      nowMs: _nowMs,
-                    ),
-                    size: Size(totalWidth, viewportHeight),
-                    isComplex: true,
-                    willChange: true,
+      return Stack(children: [
+        Positioned.fill(
+          child: GestureDetector(
+            onTapDown: _onTapDown,
+            onTap: _onTap,
+            onDoubleTap: () => _handleDoubleTap(Size(vpw, vph)),
+            onScaleUpdate: (d) => _handleScaleUpdate(d, Size(vpw, vph)),
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: SizedBox(
+                width: tw, height: vph,
+                child: CustomPaint(
+                  painter: TimelinePainter(
+                    tasks: widget.tasks,
+                    laneResult: lr,
+                    pixelsPerMs: _ppm,
+                    laneHeight: laneH,
+                    laneGap: 3.0,
+                    timeAxisTotal: _axisH,
+                    timeOriginMs: _t0,
+                    viewportWidth: vpw,
+                    isDark: isDark,
+                    nowMs: _now,
                   ),
+                  size: Size(tw, vph),
+                  isComplex: true,
                 ),
               ),
             ),
           ),
-          Positioned(
-            left: 12, bottom: 12,
-            child: _buildZoomControls(theme, scalePercent),
-          ),
-        ]);
-      }),
-    );
+        ),
+        // 左下角：缩放 + 视图提示
+        Positioned(
+          left: 12, bottom: 12,
+          child: _buildControls(theme, sp, labelHint),
+        ),
+      ]);
+    });
   }
 
-  Widget _buildZoomControls(ThemeData theme, int scalePercent) {
+  Widget _buildControls(ThemeData t, int pct, String hint) {
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withOpacity(0.92),
+        color: t.colorScheme.surfaceContainerHighest.withOpacity(0.92),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8,
-              offset: const Offset(0, 2))
-        ],
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1),
+            blurRadius: 8, offset: const Offset(0, 2))],
       ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        _ZoomBtn(Icons.remove, () => _animateZoom(_currentScale / 1.5), theme),
+        _ZBtn(Icons.remove, () {
+          final vp = context.findRenderObject() as RenderBox?;
+          _zoom(1 / 1.5, vp?.size ?? const Size(360, 600));
+        }, t),
         GestureDetector(
-          onTap: () => _animateZoom(1.0),
+          onTap: () {
+            final vp = context.findRenderObject() as RenderBox?;
+            _handleDoubleTap(vp?.size ?? const Size(360, 600));
+          },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text('$scalePercent%',
-                style: theme.textTheme.labelMedium
-                    ?.copyWith(fontWeight: FontWeight.w600)),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('$pct%',
+                  style: t.textTheme.labelMedium
+                      ?.copyWith(fontWeight: FontWeight.w600)),
+              Text(hint,
+                  style: t.textTheme.labelSmall?.copyWith(
+                      color: t.colorScheme.onSurfaceVariant, fontSize: 9)),
+            ]),
           ),
         ),
-        _ZoomBtn(Icons.add, () => _animateZoom(_currentScale * 1.5), theme),
+        _ZBtn(Icons.add, () {
+          final vp = context.findRenderObject() as RenderBox?;
+          _zoom(1.5, vp?.size ?? const Size(360, 600));
+        }, t),
       ]),
     );
   }
-
-  void _doTap(Offset localPos) {
-    if (!_scrollController.hasClients) return;
-    final tapX = localPos.dx + _scrollController.offset;
-    final tapY = localPos.dy;
-
-    // 用实际 laneHeight 和 laneGap 计算
-    const laneGap = 3.0;
-    final box = (context.findRenderObject() as RenderBox?)?.size;
-    final viewportH = box?.height ?? 600.0;
-    final axisY = viewportH / 2;
-
-    final tempEngine = TimelineLaneEngine(
-        pixelsPerMs: _pixelsPerMs, laneHeight: 18.0, timeOriginMs: _timeOriginMs);
-    final tempResult = tempEngine.compute(widget.tasks);
-    final totalLanes = tempResult.aboveLaneCount + tempResult.belowLaneCount + 1;
-    final laneH = ((viewportH - _timeAxisTotal) / totalLanes - laneGap).clamp(18.0, 48.0);
-
-    for (final task in widget.tasks) {
-      final la = tempResult.forTask(task.id);
-      if (la == null) continue;
-      final isAbove = task.position != 'below';
-      final y = isAbove
-          ? axisY - (la.laneIndex + 1) * (laneH + laneGap)
-          : axisY + la.laneIndex * (laneH + laneGap) + _timeAxisTotal / 2;
-      if (tapY >= y && tapY <= y + laneH &&
-          tapX >= la.xStart && tapX <= la.xEnd) {
-        widget.onTaskTap?.call(task);
-        return;
-      }
-    }
-  }
 }
 
-class _ZoomBtn extends StatelessWidget {
+class _ZBtn extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final ThemeData theme;
-  const _ZoomBtn(this.icon, this.onTap, this.theme);
+  const _ZBtn(this.icon, this.onTap, this.theme);
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext c) => Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          onTap: onTap, borderRadius: BorderRadius.circular(20),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),

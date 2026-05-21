@@ -16,7 +16,7 @@ class TimelinePainter extends CustomPainter {
   final int timeOriginMs;
   final bool isDark;
   final int nowMs;
-  final double viewportWidth; // 屏幕可视宽度 (px)
+  final double viewportWidth;
 
   TimelinePainter({
     required this.tasks,
@@ -31,93 +31,94 @@ class TimelinePainter extends CustomPainter {
     this.viewportWidth = 360.0,
   });
 
-  DateFormat get _dateShort => DateFormat('M/d');
-  DateFormat get _dateMonth => DateFormat('M月');
+  // 预初始化 text painter 减少重复分配
+  late final DateFormat _dateShort = DateFormat('M/d');
+  late final DateFormat _dateMonth = DateFormat('M月');
 
-  double _axisCenterY(Size size) => size.height / 2;
-  double _toX(int ms) => (ms - timeOriginMs) * pixelsPerMs;
+  double _axisY(Size size) => size.height / 2;
+  double _x(int ms) => (ms - timeOriginMs) * pixelsPerMs;
 
   @override
   void paint(Canvas canvas, Size size) {
-    _drawDateGrid(canvas, size);
+    _drawAxis(canvas, size);
+    _drawDateLabels(canvas, size);
     _drawTaskBars(canvas, size, laneResult.above, true);
     _drawTaskBars(canvas, size, laneResult.below, false);
-    _drawNowIndicator(canvas, size);
+    _drawNow(canvas, size);
   }
 
-  Color _onSurface() => isDark ? Colors.white70 : Colors.black54;
-  Color _outlineColor() => isDark ? Colors.white30 : Colors.black26;
+  Color _onS() => isDark ? Colors.white70 : Colors.black54;
+  Color _olC() => isDark ? Colors.white30 : Colors.black26;
 
-  // ─── 日期刻度 — 基于可视窗口天数自适应间隔 ───
+  // ─── 横轴 ───
+  void _drawAxis(Canvas canvas, Size size) {
+    final y = _axisY(size);
+    canvas.drawLine(
+      Offset(0, y), Offset(size.width, y),
+      Paint()..color = _onS()..strokeWidth = 1.5,
+    );
+  }
 
-  void _drawDateGrid(Canvas canvas, Size size) {
-    final axisY = _axisCenterY(size);
+  // ─── 日期标签：8 档精细自适应 ───
+  void _drawDateLabels(Canvas canvas, Size size) {
+    final visibleDays = viewportWidth / max(pixelsPerMs * 86400000, 1e-9);
 
-    // 修复 1: 基于可视窗口天数(viewportWidth/pixelsPerMs) 而非全画布
-    final visibleDays = viewportWidth / (pixelsPerMs * 86400000);
+    // 8 档体系
+    final int labelStep;
+    final int tickStep;
+    final bool showMonthLabel;
 
-    final int labelInterval;
-    final int minorInterval;
-    final bool showMonth;
+    if (visibleDays > 240)       { labelStep = 30; tickStep = 10; showMonthLabel = true; }
+    else if (visibleDays > 120)  { labelStep = 14; tickStep = 7;  showMonthLabel = true; }
+    else if (visibleDays > 60)   { labelStep = 7;  tickStep = 1;  showMonthLabel = false; }
+    else if (visibleDays > 30)   { labelStep = 3;  tickStep = 1;  showMonthLabel = false; }
+    else if (visibleDays > 14)   { labelStep = 2;  tickStep = 1;  showMonthLabel = false; }
+    else if (visibleDays > 7)    { labelStep = 1;  tickStep = 1;  showMonthLabel = false; }
+    else if (visibleDays > 3)    { labelStep = 1;  tickStep = -1; showMonthLabel = false; }
+    else                         { labelStep = 1;  tickStep = -1; showMonthLabel = false; }
 
-    if (visibleDays > 180) {
-      labelInterval = 30; minorInterval = 7; showMonth = true;
-    } else if (visibleDays > 60) {
-      labelInterval = 7;  minorInterval = 1; showMonth = false;
-    } else if (visibleDays > 14) {
-      labelInterval = 2;  minorInterval = 1; showMonth = false;
-    } else {
-      labelInterval = 1;  minorInterval = 1; showMonth = false;
-    }
-
-    // 画布时间范围
     final leftMs = timeOriginMs;
-    final rightMs = timeOriginMs + (size.width / pixelsPerMs).round();
+    final rightMs = timeOriginMs + (size.width / max(pixelsPerMs, 1e-9)).round();
     final startDayMs = (leftMs / 86400000).floor() * 86400000;
     final endDayMs = ((rightMs / 86400000).ceil() + 2) * 86400000;
 
-    final gridPaint = Paint()..color = _outlineColor()..strokeWidth = 0.5;
-    final axisPaint = Paint()..color = _onSurface()..strokeWidth = 1.5;
-
-    // 中央横轴主线
-    canvas.drawLine(Offset(0, axisY), Offset(size.width, axisY), axisPaint);
+    final gridP = Paint()..color = _olC()..strokeWidth = 0.5;
+    final axisP = Paint()..color = _onS()..strokeWidth = 1.2;
+    final axisY = _axisY(size);
 
     for (int dayMs = startDayMs; dayMs <= endDayMs; dayMs += 86400000) {
       final day = DateTime.fromMillisecondsSinceEpoch(dayMs, isUtc: true);
-      final dayOfMonth = day.toLocal().day;
+      final dom = day.toLocal().day; // day of month
 
-      final isMajor = dayOfMonth % labelInterval == 0;
-      final isMinor = dayOfMonth % minorInterval == 0;
-      if (!isMajor && !isMinor) continue;
+      // 判断是否该画
+      final isLabel = dom % labelStep == 0 ||
+          (showMonthLabel && dom == 1);
+      final isTick = tickStep > 0 && dom % tickStep == 0;
 
-      final x = _toX(dayMs);
+      if (!isLabel && !isTick) continue;
+
+      final x = _x(dayMs);
       if (x < -10 || x > size.width + 10) continue;
 
-      if (isMajor) {
-        canvas.drawLine(Offset(x, axisY - 8), Offset(x, axisY + 8), axisPaint);
-      } else {
-        canvas.drawLine(Offset(x, axisY - 4), Offset(x, axisY + 4), gridPaint);
-      }
+      // 刻度线
+      final tl = isLabel ? 8.0 : 4.0;
+      canvas.drawLine(Offset(x, axisY - tl), Offset(x, axisY + tl),
+          isLabel ? axisP : gridP);
 
-      if (isMajor) {
-        final label = showMonth && dayOfMonth == 1
-            ? _dateMonth.format(day.toLocal())
-            : _dateShort.format(day.toLocal());
+      if (!isLabel) continue;
 
-        final tp = TextPainter(
-          text: TextSpan(
-            text: label,
-            style: TextStyle(
-              color: _onSurface(), fontSize: 10,
-              fontWeight: showMonth && dayOfMonth == 1
-                  ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-          textDirection: ui.TextDirection.ltr,
-        );
-        tp.layout();
-        tp.paint(canvas, Offset(x - tp.width / 2, axisY + 8));
-      }
+      // 标签
+      final label = (showMonthLabel && dom == 1)
+          ? _dateMonth.format(day.toLocal())
+          : _dateShort.format(day.toLocal());
+
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: TextStyle(
+            color: _onS(), fontSize: 10,
+            fontWeight: showMonthLabel && dom == 1 ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(x - tp.width / 2, axisY + 8));
     }
   }
 
@@ -125,76 +126,53 @@ class TimelinePainter extends CustomPainter {
 
   void _drawTaskBars(Canvas canvas, Size size,
       Map<int, LaneAssignment> laneMap, bool isAbove) {
-    final axisY = _axisCenterY(size);
+    final axisY = _axisY(size);
     for (final task in tasks) {
-      final assignment = laneMap[task.id];
-      if (assignment == null) continue;
+      final a = laneMap[task.id];
+      if (a == null) continue;
 
       final y = isAbove
-          ? axisY - (assignment.laneIndex + 1) * (laneHeight + laneGap)
-          : axisY + assignment.laneIndex * (laneHeight + laneGap) +
-              timeAxisTotal / 2;
+          ? axisY - (a.laneIndex + 1) * (laneHeight + laneGap)
+          : axisY + a.laneIndex * (laneHeight + laneGap) + timeAxisTotal / 2;
 
-      final barRect = Rect.fromLTWH(
-        assignment.xStart, y,
-        assignment.xEnd - assignment.xStart, laneHeight,
-      );
+      final rect = Rect.fromLTWH(a.xStart, y, a.xEnd - a.xStart, laneHeight);
+      final c = _parseColor(task.color);
 
-      final color = _parseColor(task.color);
-      if (laneHeight < 24) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(barRect, const Radius.circular(4)),
-          Paint()..color = color,
-        );
+      if (laneHeight < 22) {
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+            Paint()..color = c);
         final tp = TextPainter(
-          text: TextSpan(
-            text: task.title,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: max(9.0, laneHeight - 8),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          maxLines: 1, ellipsis: '\u2026',
-          textDirection: ui.TextDirection.ltr,
-        );
-        tp.layout(maxWidth: barRect.width - 8);
-        tp.paint(canvas,
-            Offset(barRect.left + 4, barRect.center.dy - tp.height / 2));
+          text: TextSpan(text: task.title, style: TextStyle(
+              color: Colors.white, fontSize: max(8.0, laneHeight - 10),
+              fontWeight: FontWeight.w500)),
+          maxLines: 1, ellipsis: '\u2026', textDirection: ui.TextDirection.ltr,
+        )..layout(maxWidth: rect.width - 6);
+        tp.paint(canvas, Offset(rect.left + 3, rect.center.dy - tp.height / 2));
       } else {
-        final painter = TaskBarPainter(
-          task: task, rect: barRect, color: color,
-          textColor: Colors.white, isDark: isDark,
-        );
-        painter.paint(canvas);
+        TaskBarPainter(task: task, rect: rect, color: c,
+            textColor: Colors.white, isDark: isDark).paint(canvas);
       }
     }
   }
 
-  // ─── "今天"指示器 ───
+  // ─── "今天" ───
 
-  void _drawNowIndicator(Canvas canvas, Size size) {
-    final nowX = _toX(nowMs);
-    if (nowX < -20 || nowX > size.width + 20) return;
-
-    final axisY = _axisCenterY(size);
-    final linePaint = Paint()..color = Colors.red..strokeWidth = 2;
-    canvas.drawLine(Offset(nowX, axisY - 14), Offset(nowX, axisY + 14), linePaint);
-
+  void _drawNow(Canvas canvas, Size size) {
+    final x = _x(nowMs);
+    if (x < -20 || x > size.width + 20) return;
+    final ay = _axisY(size);
+    final p = Paint()..color = Colors.red..strokeWidth = 2;
+    canvas.drawLine(Offset(x, ay - 16), Offset(x, ay + 16), p);
     final tp = TextPainter(
-      text: const TextSpan(
-        text: '今天',
-        style: TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold),
-      ),
+      text: const TextSpan(text: '今天', style: TextStyle(
+          color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold)),
       textDirection: ui.TextDirection.ltr,
-    );
-    tp.layout();
+    )..layout();
     canvas.drawRect(
-      Rect.fromCenter(
-          center: Offset(nowX, axisY - 22), width: tp.width + 8, height: tp.height + 4),
+      Rect.fromCenter(center: Offset(x, ay - 24), width: tp.width + 8, height: tp.height + 4),
       Paint()..color = Colors.red.withOpacity(0.12),
     );
-    tp.paint(canvas, Offset(nowX - tp.width / 2, axisY - 22 - tp.height / 2));
+    tp.paint(canvas, Offset(x - tp.width / 2, ay - 24 - tp.height / 2));
   }
 
   Color _parseColor(String hex) {
@@ -204,11 +182,8 @@ class TimelinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant TimelinePainter oldDelegate) {
-    return pixelsPerMs != oldDelegate.pixelsPerMs ||
-        nowMs != oldDelegate.nowMs ||
-        laneHeight != oldDelegate.laneHeight ||
-        laneResult != oldDelegate.laneResult ||
-        viewportWidth != oldDelegate.viewportWidth;
-  }
+  bool shouldRepaint(TimelinePainter oldDelegate) =>
+      pixelsPerMs != oldDelegate.pixelsPerMs || nowMs != oldDelegate.nowMs ||
+      laneHeight != oldDelegate.laneHeight || laneResult != oldDelegate.laneResult ||
+      viewportWidth != oldDelegate.viewportWidth;
 }
