@@ -1,6 +1,6 @@
+import 'dart:math' as math;
 import '../../models/task.dart';
 
-/// 泳道分配结果
 class LaneAssignment {
   final int taskId;
   final int laneIndex;
@@ -15,9 +15,26 @@ class LaneAssignment {
   });
 }
 
+/// 泳道分配结果：上方和下方各自独立
+class TimelineLaneResult {
+  final Map<int, LaneAssignment> above;
+  final Map<int, LaneAssignment> below;
+  final int aboveLaneCount;
+  final int belowLaneCount;
+
+  TimelineLaneResult({
+    required this.above,
+    required this.below,
+    required this.aboveLaneCount,
+    required this.belowLaneCount,
+  });
+
+  LaneAssignment? forTask(int id) => above[id] ?? below[id];
+}
+
 /// 时间线泳道引擎
 ///
-/// 计算每个任务条在时间线上的位置和泳道。
+/// 上方和下方各自独立的贪心泳道分配。
 /// X 坐标相对于 timeOriginMs 计算。
 class TimelineLaneEngine {
   final double pixelsPerMs;
@@ -30,20 +47,33 @@ class TimelineLaneEngine {
     this.timeOriginMs = 0,
   });
 
-  /// 时间戳 → 相对 X 坐标
   double _x(int ms) => (ms - timeOriginMs) * pixelsPerMs;
 
-  /// 计算所有任务的泳道分配和坐标
-  Map<int, LaneAssignment> compute(List<TimelineTask> tasks) {
-    final sorted = List<TimelineTask>.from(tasks)
-      ..sort((a, b) => a.timelineStart.compareTo(b.timelineStart));
+  TimelineLaneResult compute(List<TimelineTask> tasks) {
+    final aboveTasks = tasks.where((t) => t.position != 'below').toList();
+    final belowTasks = tasks.where((t) => t.position == 'below').toList();
 
+    aboveTasks.sort((a, b) => a.timelineStart.compareTo(b.timelineStart));
+    belowTasks.sort((a, b) => a.timelineStart.compareTo(b.timelineStart));
+
+    final above = _computeGroup(aboveTasks);
+    final below = _computeGroup(belowTasks);
+
+    return TimelineLaneResult(
+      above: above.assignments,
+      below: below.assignments,
+      aboveLaneCount: above.laneCount,
+      belowLaneCount: below.laneCount,
+    );
+  }
+
+  _GroupResult _computeGroup(List<TimelineTask> tasks) {
     final List<double> laneEnds = [];
     final Map<int, LaneAssignment> result = {};
+    int laneCount = 0;
 
-    for (final task in sorted) {
+    for (final task in tasks) {
       double xStart, xEnd;
-
       switch (task.taskType) {
         case TaskType.singleEvent:
           final eventMs = task.eventAt ?? task.timelineStart;
@@ -63,7 +93,6 @@ class TimelineLaneEngine {
           break;
       }
 
-      // 贪心泳道分配
       int laneIndex = 0;
       for (int i = 0; i < laneEnds.length; i++) {
         if (laneEnds[i] <= xStart + 4) {
@@ -78,6 +107,7 @@ class TimelineLaneEngine {
       } else {
         laneEnds[laneIndex] = xEnd;
       }
+      laneCount = math.max(laneCount, laneEnds.length);
 
       result[task.id] = LaneAssignment(
         taskId: task.id,
@@ -87,6 +117,12 @@ class TimelineLaneEngine {
       );
     }
 
-    return result;
+    return _GroupResult(result, laneCount == 0 ? 0 : laneCount);
   }
+}
+
+class _GroupResult {
+  final Map<int, LaneAssignment> assignments;
+  final int laneCount;
+  _GroupResult(this.assignments, this.laneCount);
 }

@@ -239,6 +239,7 @@ class TimelineTask {
   final int? eventAt;
   final int? deadlineAt;
   final String? intervalDesc;
+  final String position; // "above" | "below"
 
   TimelineTask({
     required this.id,
@@ -251,6 +252,7 @@ class TimelineTask {
     this.eventAt,
     this.deadlineAt,
     this.intervalDesc,
+    this.position = 'above',
   });
 
   factory TimelineTask.fromJson(Map<String, dynamic> json) {
@@ -265,6 +267,7 @@ class TimelineTask {
       eventAt: json['event_at'] as int?,
       deadlineAt: json['deadline_at'] as int?,
       intervalDesc: json['interval_desc'] as String?,
+      position: json['position'] as String? ?? 'above',
     );
   }
 }

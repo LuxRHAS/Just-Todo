@@ -16,6 +16,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   TaskType _selectedType = TaskType.singleEvent;
+  String _position = 'above'; // 堆叠位置: above=横轴上方, below=横轴下方
 
   // 单次事件字段
   DateTime _eventDate = DateTime.now().add(const Duration(hours: 1));
@@ -103,6 +104,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
             description: _descriptionController.text.trim(),
             taskType: _selectedType,
             detailJson: detailJson,
+            position: _position,
           );
 
       if (mounted) {
@@ -228,6 +230,42 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                   ),
                 );
               }).toList(),
+            ),
+            const SizedBox(height: 24),
+
+            // 堆叠位置
+            Text('堆叠位置', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    selected: _position == 'above',
+                    showCheckmark: false,
+                    avatar: Icon(Icons.vertical_align_top, size: 18,
+                        color: _position == 'above'
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant),
+                    label: const Text('横轴上方'),
+                    onSelected: (_) => setState(() => _position = 'above'),
+                    selectedColor: theme.colorScheme.primaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    selected: _position == 'below',
+                    showCheckmark: false,
+                    avatar: Icon(Icons.vertical_align_bottom, size: 18,
+                        color: _position == 'below'
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant),
+                    label: const Text('横轴下方'),
+                    onSelected: (_) => setState(() => _position = 'below'),
+                    selectedColor: theme.colorScheme.primaryContainer,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 24),
 

@@ -69,6 +69,7 @@ class TaskRepository {
     String description = '',
     required String taskType,
     required String detailJson,
+    String position = 'above',
   }) async {
     await load();
     final id = _nextId++;
@@ -86,6 +87,7 @@ class TaskRepository {
       'completed': false,
       'completed_at': null,
       'detail_json': detailJson,
+      'position': position,
     };
 
     _tasks[id] = task;
@@ -211,6 +213,7 @@ class TaskRepository {
             'event_at': eventAt,
             'deadline_at': null,
             'interval_desc': null,
+            'position': task['position'] ?? 'above',
           });
           break;
 
@@ -235,6 +238,7 @@ class TaskRepository {
             'event_at': null,
             'deadline_at': null,
             'interval_desc': desc,
+            'position': task['position'] ?? 'above',
           });
           break;
 
@@ -251,6 +255,7 @@ class TaskRepository {
             'event_at': null,
             'deadline_at': deadlineAt,
             'interval_desc': null,
+            'position': task['position'] ?? 'above',
           });
           break;
       }

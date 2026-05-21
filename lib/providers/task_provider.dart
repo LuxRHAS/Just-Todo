@@ -31,6 +31,7 @@ class TaskController extends StateNotifier<AsyncValue<void>> {
     required String description,
     required TaskType taskType,
     required String detailJson,
+    String position = 'above',
   }) async {
     state = const AsyncValue.loading();
     try {
@@ -39,6 +40,7 @@ class TaskController extends StateNotifier<AsyncValue<void>> {
         description: description,
         taskType: taskType.apiValue,
         detailJson: detailJson,
+        position: position,
       );
       state = const AsyncValue.data(null);
       _ref.invalidate(timelineTasksProvider);
