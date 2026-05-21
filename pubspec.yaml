@@ -1,7 +1,7 @@
 name: todo_app
 description: Just Todo - Material Design 3 Gantt Timeline
 publish_to: 'none'
-version: 1.8.5+14
+version: 1.8.6+15
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
