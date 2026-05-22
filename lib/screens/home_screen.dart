@@ -24,7 +24,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isListView ? '待办列表' : '待办时间线'),
+        title: Text(_isListView ? '列表' : '时间线'),
         actions: [
           IconButton(
             icon: Icon(_isListView ? Icons.timeline : Icons.list_alt),
@@ -91,14 +91,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           Icon(Icons.event_note, size: 72, color: theme.colorScheme.outline),
           const SizedBox(height: 16),
           Text(
-            '还没有待办事项',
+            '还没有任务',
             style: theme.textTheme.titleMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            '点击右下角按钮创建第一个待办',
+            '点击右下角按钮创建第一个任务',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -107,7 +107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           FilledButton.icon(
             onPressed: () => _navigateToCreate(context),
             icon: const Icon(Icons.add),
-            label: const Text('创建待办'),
+            label: const Text('创建任务'),
           ),
         ],
       ),

@@ -147,7 +147,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('创建待办'),
+        title: const Text('创建任务'),
         actions: [
           TextButton(
             onPressed: _isSaving ? null : _save,

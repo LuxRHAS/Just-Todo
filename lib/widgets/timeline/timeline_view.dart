@@ -188,7 +188,6 @@ class _TimelineViewState extends State<TimelineView>
                     pixelsPerMs: _ppm, laneHeight: lh, laneGap: 3.0,
                     timeAxisTotal: _axH, timeOriginMs: _t0,
                     viewportWidth: vw, isDark: dk, nowMs: _nw,
-                    scrollOffset: _sc.hasClients ? _sc.offset : 0,
                   ),
                   size: Size(tw, vh), isComplex: true,
                 ),

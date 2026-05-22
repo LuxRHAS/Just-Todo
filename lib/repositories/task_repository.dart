@@ -222,7 +222,7 @@ class TaskRepository {
           final endAt = detail['end_at'] as int?;
           final intervalType = detail['interval_type'] as String? ?? 'daily';
           final intervalValue = detail['interval_value'] as int? ?? 1;
-          final end = endAt ?? (now + 30 * 86400000);
+          final end = endAt ?? (now + 180 * 86400000); // 无结束时间则贯穿180天
           final unit = {'daily': '天', 'weekly': '周', 'monthly': '月'}[intervalType] ?? '天';
           final desc = intervalValue == 1
               ? {'daily': '每天', 'weekly': '每周', 'monthly': '每月'}[intervalType] ?? '每天'
