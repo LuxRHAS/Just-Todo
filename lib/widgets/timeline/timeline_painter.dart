@@ -92,6 +92,24 @@ class TimelinePainter extends CustomPainter {
         Paint()..color = _on()..strokeWidth = 1.5);
   }
 
+  // TextPainter 缓存池（避免每次paint重复创建）
+  final _tpCache = <String, TextPainter>{};
+
+  TextPainter _getTP(String text, double fs, {bool bold = false}) {
+    final key = '$text:${_on().value}:$fs:${bold ? 1 : 0}';
+    var tp = _tpCache[key];
+    if (tp != null) return tp;
+    tp = TextPainter(
+      text: TextSpan(text: text, style: TextStyle(
+        color: _on(), fontSize: fs,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    if (_tpCache.length > 200) _tpCache.clear(); // 防内存膨胀
+    _tpCache[key] = tp;
+    return tp;
+  }
+
   void _drawDateLabels(Canvas c, Size s) {
     final vd = viewportWidth / max(pixelsPerMs * 86400000, 1e-9);
     int step, tick; bool mL; int fz;
@@ -128,11 +146,7 @@ class TimelinePainter extends CustomPainter {
       if (!isL) continue;
 
       final lbl = (mL && dom == 1) ? _dm.format(d.toLocal()) : _ds.format(d.toLocal());
-      final tp = TextPainter(
-        text: TextSpan(text: lbl, style: TextStyle(color: _on(), fontSize: fz.toDouble(),
-            fontWeight: (mL && dom == 1) ? FontWeight.w700 : FontWeight.w500)),
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
+      final tp = _getTP(lbl, fz.toDouble(), bold: mL && dom == 1);
       final lx = x - tp.width / 2;
       if (lx < lastR + 4) continue;
       lastR = lx + tp.width;
@@ -144,6 +158,8 @@ class TimelinePainter extends CustomPainter {
     final ay = _ay(s);
     for (final t in tasks) {
       final a = m[t.id]; if (a == null) continue;
+      // 跳过完全在画布外的条（减少绘制开销）
+      if (a.xEnd < 0 || a.xStart > s.width) continue;
       final y = up ? ay - (a.laneIndex + 1) * (laneHeight + laneGap)
           : ay + a.laneIndex * (laneHeight + laneGap) + timeAxisTotal / 2;
       final r = Rect.fromLTWH(a.xStart, y, a.xEnd - a.xStart, laneHeight);
@@ -151,11 +167,11 @@ class TimelinePainter extends CustomPainter {
 
       if (laneHeight < 22) {
         c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)), Paint()..color = col);
-        final tp = TextPainter(text: TextSpan(text: t.title, style: TextStyle(
-            color: Colors.white, fontSize: max(8.0, laneHeight - 10), fontWeight: FontWeight.w500)),
-            maxLines: 1, ellipsis: '\u2026', textDirection: ui.TextDirection.ltr)
-          ..layout(maxWidth: r.width - 6);
-        tp.paint(c, Offset(r.left + 3, r.center.dy - tp.height / 2));
+        final fs = max(8.0, laneHeight - 10);
+        final tp = _getTP(t.title, fs);
+        if (tp.width + 6 < r.width) {
+          tp.paint(c, Offset(r.left + 3, r.center.dy - tp.height / 2));
+        }
       } else {
         TaskBarPainter(task: t, rect: r, color: col, textColor: Colors.white, isDark: isDark).paint(c);
       }
@@ -178,8 +194,14 @@ class TimelinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(TimelinePainter oldDelegate) =>
-      pixelsPerMs != oldDelegate.pixelsPerMs || nowMs != oldDelegate.nowMs ||
-      laneHeight != oldDelegate.laneHeight || laneResult != oldDelegate.laneResult ||
-      viewportWidth != oldDelegate.viewportWidth;
+  bool shouldRepaint(TimelinePainter oldDelegate) {
+    // 滚动时不重绘（scrollOffset不在参数中，由GPU compositing处理）
+    // 仅scale/数据/尺寸变化时重绘
+    return pixelsPerMs != oldDelegate.pixelsPerMs ||
+        nowMs != oldDelegate.nowMs ||
+        laneHeight != oldDelegate.laneHeight ||
+        laneResult != oldDelegate.laneResult ||
+        viewportWidth != oldDelegate.viewportWidth ||
+        timeOriginMs != oldDelegate.timeOriginMs;
+  }
 }

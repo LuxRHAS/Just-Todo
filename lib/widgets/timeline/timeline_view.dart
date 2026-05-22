@@ -39,17 +39,28 @@ class _TimelineViewState extends State<TimelineView>
   int get _nw => DateTime.now().millisecondsSinceEpoch;
   double get _ppm => _dpm * _s;
 
+  // 时间范围缓存（避免每次build遍历tasks）
+  int? _cacheT0, _cacheT1;
+  List<TimelineTask>? _cacheTasks;
+
   int get _t0 {
     if (widget.tasks.isEmpty) return _nw - _pad;
+    if (_cacheT0 != null && identical(_cacheTasks, widget.tasks)) return _cacheT0!;
     int m = widget.tasks.first.timelineStart;
     for (final t in widget.tasks) { if (t.timelineStart < m) m = t.timelineStart; }
-    return m - _pad;
+    _cacheT0 = m - _pad;
+    _cacheTasks = widget.tasks;
+    return _cacheT0!;
   }
+
   int get _t1 {
     if (widget.tasks.isEmpty) return _nw + _pad;
+    if (_cacheT1 != null && identical(_cacheTasks, widget.tasks)) return _cacheT1!;
     int m = widget.tasks.first.timelineEnd;
     for (final t in widget.tasks) { if (t.timelineEnd > m) m = t.timelineEnd; }
-    return max(m, _nw + 90 * 86400000) + _pad;
+    _cacheT1 = max(m, _nw + 90 * 86400000) + _pad;
+    _cacheTasks = widget.tasks;
+    return _cacheT1!;
   }
 
   double _t2x(int ms, double s) => (ms - _t0) * _dpm * s;
@@ -57,7 +68,10 @@ class _TimelineViewState extends State<TimelineView>
   @override
   void didUpdateWidget(TimelineView o) {
     super.didUpdateWidget(o);
-    if (o.tasks != widget.tasks) { _cr = null; _cachePpm = -1; }
+    if (o.tasks != widget.tasks) {
+      _cr = null; _cachePpm = -1;
+      _cacheT0 = null; _cacheT1 = null; _cacheTasks = null;
+    }
   }
 
   @override
@@ -182,14 +196,17 @@ class _TimelineViewState extends State<TimelineView>
               controller: _sc, scrollDirection: Axis.horizontal,
               physics: const ClampingScrollPhysics(),
               child: SizedBox(width: tw, height: vh,
-                child: CustomPaint(
-                  painter: TimelinePainter(
-                    tasks: widget.tasks, laneResult: lr,
-                    pixelsPerMs: _ppm, laneHeight: lh, laneGap: 3.0,
-                    timeAxisTotal: _axH, timeOriginMs: _t0,
-                    viewportWidth: vw, isDark: dk, nowMs: _nw,
+                // RepaintBoundary 包裹 CustomPaint，让 isComplex 缓存独立
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: TimelinePainter(
+                      tasks: widget.tasks, laneResult: lr,
+                      pixelsPerMs: _ppm, laneHeight: lh, laneGap: 3.0,
+                      timeAxisTotal: _axH, timeOriginMs: _t0,
+                      viewportWidth: vw, isDark: dk, nowMs: _nw,
+                    ),
+                    size: Size(tw, vh), isComplex: true,
                   ),
-                  size: Size(tw, vh), isComplex: true,
                 ),
               ),
             ),
