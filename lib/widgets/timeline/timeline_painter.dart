@@ -198,12 +198,13 @@ class TimelinePainter extends CustomPainter {
   @override
   bool shouldRepaint(TimelinePainter oldDelegate) {
     // 滚动时不重绘（scrollOffset不在参数中，由GPU compositing处理）
-    // 仅scale/数据/尺寸变化时重绘
+    // 主题变化时必须重绘（isDark影响文字颜色）
     return pixelsPerMs != oldDelegate.pixelsPerMs ||
         nowMs != oldDelegate.nowMs ||
         laneHeight != oldDelegate.laneHeight ||
         laneResult != oldDelegate.laneResult ||
         viewportWidth != oldDelegate.viewportWidth ||
-        timeOriginMs != oldDelegate.timeOriginMs;
+        timeOriginMs != oldDelegate.timeOriginMs ||
+        isDark != oldDelegate.isDark;
   }
 }

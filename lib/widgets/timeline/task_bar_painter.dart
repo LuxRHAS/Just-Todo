@@ -158,11 +158,19 @@ class TaskBarPainter {
 
   /// 绘制标题文字
   void _drawTitle(Canvas canvas, {double offsetX = 16}) {
+    Color titleColor;
+    if (isDark) {
+      // 暗色主题：使用对比色确保可读性
+      titleColor = _contrastTextColor(color);
+    } else {
+      // 亮色主题：统一使用黑色（与列表视图一致）
+      titleColor = Colors.black87;
+    }
     final textPainter = TextPainter(
       text: TextSpan(
         text: task.title,
         style: TextStyle(
-          color: isDark ? textColor : _contrastTextColor(color),
+          color: titleColor,
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
