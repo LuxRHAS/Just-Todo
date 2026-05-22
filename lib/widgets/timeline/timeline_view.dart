@@ -56,9 +56,15 @@ class _TimelineViewState extends State<TimelineView>
   int get _t1 {
     if (widget.tasks.isEmpty) return _nw + _pad;
     if (_cacheT1 != null && identical(_cacheTasks, widget.tasks)) return _cacheT1!;
-    int m = widget.tasks.first.timelineEnd;
-    for (final t in widget.tasks) { if (t.timelineEnd > m) m = t.timelineEnd; }
-    _cacheT1 = max(m, _nw + 90 * 86400000) + _pad;
+    int? m;
+    for (final t in widget.tasks) {
+      final e = t.timelineEnd;
+      if (e != null && (m == null || e > m)) m = e;
+    }
+    // 有任务无结束时间 → 画布延伸到180天未来
+    final hasNullEnd = widget.tasks.any((t) => t.timelineEnd == null);
+    final baseEnd = hasNullEnd ? _nw + 180 * 86400000 : (_nw + 90 * 86400000);
+    _cacheT1 = max(m ?? baseEnd, baseEnd) + _pad;
     _cacheTasks = widget.tasks;
     return _cacheT1!;
   }

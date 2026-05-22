@@ -235,7 +235,7 @@ class TimelineTask {
   final String color;
   final bool completed;
   final int timelineStart;
-  final int timelineEnd;
+  final int? timelineEnd; // null = 无结束时间，贯穿时间线
   final int? eventAt;
   final int? deadlineAt;
   final String? intervalDesc;
@@ -262,8 +262,8 @@ class TimelineTask {
       taskType: TaskType.fromApi(json['task_type'] as String),
       color: json['color'] as String,
       completed: json['completed'] as bool,
-      timelineStart: json['timeline_start'] as int,
-      timelineEnd: json['timeline_end'] as int,
+    timelineStart: json['timeline_start'] as int,
+    timelineEnd: json['timeline_end'] as int?,
       eventAt: json['event_at'] as int?,
       deadlineAt: json['deadline_at'] as int?,
       intervalDesc: json['interval_desc'] as String?,

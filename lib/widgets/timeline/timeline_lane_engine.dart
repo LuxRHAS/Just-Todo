@@ -83,13 +83,15 @@ class TimelineLaneEngine {
           break;
         case TaskType.recurringPlan:
           xStart = _x(task.timelineStart);
-          // 无结束时间(endAt=null)时 timelineEnd 是哨兵值，条延伸到画布右边缘
-          xEnd = _x(task.timelineEnd);
+          // 无结束时间(timelineEnd=null)时条延伸到画布右边缘
+          final endMs = task.timelineEnd;
+          xEnd = endMs != null ? _x(endMs) : double.maxFinite;
           if (xEnd - xStart < 80) xEnd = xStart + 80;
           break;
         case TaskType.deadline:
           xStart = _x(task.timelineStart);
-          xEnd = _x(task.timelineEnd);
+          final endMs = task.timelineEnd;
+          xEnd = endMs != null ? _x(endMs) : double.maxFinite;
           if (xEnd - xStart < 120) xEnd = xStart + 120;
           break;
       }

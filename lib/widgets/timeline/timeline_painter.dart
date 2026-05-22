@@ -162,7 +162,9 @@ class TimelinePainter extends CustomPainter {
       if (a.xEnd < 0 || a.xStart > s.width) continue;
       final y = up ? ay - (a.laneIndex + 1) * (laneHeight + laneGap)
           : ay + a.laneIndex * (laneHeight + laneGap) + timeAxisTotal / 2;
-      final r = Rect.fromLTWH(a.xStart, y, a.xEnd - a.xStart, laneHeight);
+      // 无结束时间时条延伸到画布右边缘
+      final xEnd = a.xEnd.isFinite ? a.xEnd : s.width;
+      final r = Rect.fromLTWH(a.xStart, y, xEnd - a.xStart, laneHeight);
       final col = _pc(t.color);
 
       if (laneHeight < 22) {
