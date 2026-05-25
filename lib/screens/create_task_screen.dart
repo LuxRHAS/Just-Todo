@@ -126,13 +126,6 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       initialDate: current,
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
-      builder: (context, child) {
-        return Localizations.override(
-          context: context,
-          locale: const Locale('zh', 'CN'),
-          child: child!,
-        );
-      },
     );
     if (picked != null) onPicked(picked);
   }
@@ -141,13 +134,6 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
     final picked = await showTimePicker(
       context: context,
       initialTime: current,
-      builder: (context, child) {
-        return Localizations.override(
-          context: context,
-          locale: const Locale('zh', 'CN'),
-          child: child!,
-        );
-      },
     );
     if (picked != null) onPicked(picked);
   }
