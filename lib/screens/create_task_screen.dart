@@ -126,6 +126,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       initialDate: current,
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
+      locale: const Locale('zh', 'CN'),
     );
     if (picked != null) onPicked(picked);
   }
