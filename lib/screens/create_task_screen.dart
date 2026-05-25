@@ -29,8 +29,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   String _intervalType = 'daily';
   int _intervalValue = 1;
   DateTime _planStartDate = DateTime.now();
-  bool _hasEndDate = false;
-  DateTime _planEndDate = DateTime.now().add(const Duration(days: 30));
+  DateTime _planEndDate = DateTime.now().add(const Duration(days: 365)); // 默认1年，必须有结束日期
 
   // 截止日期字段
   DateTime _deadlineDate = DateTime.now().add(const Duration(days: 7));
@@ -82,7 +81,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           'interval_type': _intervalType,
           'interval_value': _intervalValue,
           'start_at': _planStartDate.millisecondsSinceEpoch,
-          'end_at': _hasEndDate ? _planEndDate.millisecondsSinceEpoch : null,
+          'end_at': _planEndDate.millisecondsSinceEpoch, // 长期任务必须有结束日期
         };
         detailJson = jsonEncode(detail);
         break;
@@ -408,23 +407,15 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
         ),
         const SizedBox(height: 16),
 
-        // 结束日期（可选）
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('设置结束日期'),
-          subtitle: const Text('计划将在结束日期后停止提醒'),
-          value: _hasEndDate,
-          onChanged: (v) => setState(() => _hasEndDate = v),
+        // 结束日期（必填）
+        Text('结束日期', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () =>
+              _pickDate(_planEndDate, (d) => setState(() => _planEndDate = d)),
+          icon: const Icon(Icons.calendar_today, size: 18),
+          label: Text(dateFormat.format(_planEndDate)),
         ),
-        if (_hasEndDate) ...[
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () =>
-                _pickDate(_planEndDate, (d) => setState(() => _planEndDate = d)),
-            icon: const Icon(Icons.calendar_today, size: 18),
-            label: Text(dateFormat.format(_planEndDate)),
-          ),
-        ],
       ],
     );
   }
