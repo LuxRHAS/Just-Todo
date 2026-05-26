@@ -22,7 +22,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   // 单次事件字段
   DateTime _eventDate = DateTime.now().add(const Duration(hours: 1));
   TimeOfDay _eventTime = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours: 1)));
-  bool _calendarAdded = false; // 是否已添加到系统日历
+  bool _importToCalendar = false; // 是否导入到系统日历
 
   // 长期计划字段
   String _intervalType = 'daily';
@@ -103,6 +103,22 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
             position: _position,
           );
 
+      // 如果勾选了"导入到系统日历"，则添加
+      if (_importToCalendar && _selectedType == TaskType.singleEvent) {
+        final eventDateTime = DateTime(
+          _eventDate.year, _eventDate.month, _eventDate.day,
+          _eventTime.hour, _eventTime.minute,
+        );
+        final calendarService = CalendarService();
+        await calendarService.addToCalendar(
+          title: _titleController.text.trim(),
+          startTime: eventDateTime,
+          endTime: eventDateTime.add(const Duration(hours: 1)),
+          description: _descriptionController.text.trim(),
+          reminderMinutes: 15,
+        );
+      }
+
       if (mounted) {
         Navigator.pop(context, true);
       }
@@ -133,46 +149,6 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       initialTime: current,
     );
     if (picked != null) onPicked(picked);
-  }
-
-  Future<void> _addToCalendar(BuildContext context) async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先输入任务标题')),
-      );
-      return;
-    }
-
-    final calendarService = CalendarService();
-    final eventDateTime = DateTime(
-      _eventDate.year,
-      _eventDate.month,
-      _eventDate.day,
-      _eventTime.hour,
-      _eventTime.minute,
-    );
-
-    final success = await calendarService.addToCalendar(
-      title: title,
-      startTime: eventDateTime,
-      endTime: eventDateTime.add(const Duration(hours: 1)),
-      description: _descriptionController.text.trim(),
-      reminderMinutes: 15, // 默认提前15分钟提醒
-    );
-
-    if (!mounted) return;
-
-    if (success) {
-      setState(() => _calendarAdded = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已添加到系统日历（提前15分钟提醒）')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('添加失败，请检查日历权限')),
-      );
-    }
   }
 
   @override
@@ -355,19 +331,14 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
         ),
         const SizedBox(height: 16),
 
-        // 添加到系统日历按钮
-        OutlinedButton.icon(
-          onPressed: _calendarAdded ? null : () => _addToCalendar(context),
-          icon: Icon(
-            _calendarAdded ? Icons.check_circle : Icons.calendar_today,
-            color: _calendarAdded ? Colors.green : null,
-          ),
-          label: Text(
-            _calendarAdded ? '已添加到日历' : '添加到系统日历',
-            style: TextStyle(
-              color: _calendarAdded ? Colors.green : null,
-            ),
-          ),
+        // 导入到系统日历（复选框）
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _importToCalendar,
+          onChanged: (v) => setState(() => _importToCalendar = v ?? false),
+          title: const Text('导入到系统日历'),
+          subtitle: const Text('将事件添加到系统日历（提前15分钟提醒）'),
+          controlAffinity: ListTileControlAffinity.leading,
         ),
       ],
     );

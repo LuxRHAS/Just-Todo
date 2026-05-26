@@ -19,6 +19,11 @@ final allTasksProvider = FutureProvider<List<Task>>((ref) async {
 /// 当前查看的任务详情
 final currentTaskProvider = StateProvider<TaskWithDetail?>((ref) => null);
 
+/// 单个任务原始数据（含 detail_json）
+final taskDetailProvider = FutureProvider.family<Map<String, dynamic>?, int>((ref, taskId) async {
+  return await _repo.getTask(taskId);
+});
+
 /// 任务操作控制器
 class TaskController extends StateNotifier<AsyncValue<void>> {
   final Ref _ref;

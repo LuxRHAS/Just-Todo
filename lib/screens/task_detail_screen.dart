@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
+import '../services/calendar_service.dart';
 
 class TaskDetailScreen extends ConsumerStatefulWidget {
   final int taskId;
@@ -183,9 +185,53 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
               ),
             ],
           ),
+
+          // 导入到系统日历（仅单次事件）
+          if (task.taskType == TaskType.singleEvent) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _addToCalendar(task),
+              icon: const Icon(Icons.calendar_month),
+              label: const Text('导入到系统日历'),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  Future<void> _addToCalendar(Task task) async {
+    final raw = await ref.read(taskDetailProvider(task.id).future);
+    if (raw == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法读取任务详情')));
+      return;
+    }
+    final detailStr = raw['detail_json'] as String?;
+    if (detailStr == null || detailStr.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法读取事件时间')));
+      return;
+    }
+    final detail = jsonDecode(detailStr) as Map<String, dynamic>;
+    final eventAtMs = detail['event_at'] as int?;
+    if (eventAtMs == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法读取事件时间')));
+      return;
+    }
+    final eventTime = DateTime.fromMillisecondsSinceEpoch(eventAtMs);
+    final calendarService = CalendarService();
+    final success = await calendarService.addToCalendar(
+      title: task.title,
+      startTime: eventTime,
+      endTime: eventTime.add(const Duration(hours: 1)),
+      description: task.description,
+      reminderMinutes: 15,
+    );
+    if (!mounted) return;
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已添加到系统日历（提前15分钟提醒）')));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('添加失败，请检查日历权限')));
+    }
   }
 
   Widget _buildEditForm(ThemeData theme) {
