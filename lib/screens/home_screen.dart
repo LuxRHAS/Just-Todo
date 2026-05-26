@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../widgets/timeline/timeline_view.dart';
+import 'calendar_import_dialog.dart';
 import 'create_task_screen.dart';
 import 'task_detail_screen.dart';
 
@@ -26,6 +28,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: Text(_isListView ? '列表' : '时间线'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.calendar_month),
+            tooltip: '从日历导入',
+            onPressed: () => _importFromCalendar(context),
+          ),
           IconButton(
             icon: Icon(_isListView ? Icons.timeline : Icons.list_alt),
             tooltip: _isListView ? '时间线视图' : '列表视图',
@@ -144,6 +151,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context,
       MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: taskId)),
     );
+  }
+
+  Future<void> _importFromCalendar(BuildContext context) async {
+    final result = await showDialog<List<ImportedEvent>>(
+      context: context,
+      builder: (_) => const CalendarImportDialog(),
+    );
+
+    if (result == null || result.isEmpty) return;
+
+    // 为每个选中事件创建任务
+    for (final imported in result) {
+      final detail = {
+        'event_at': imported.startTime.millisecondsSinceEpoch,
+      };
+      try {
+        await ref.read(taskControllerProvider.notifier).createTask(
+              title: imported.title,
+              description: imported.description ?? '',
+              taskType: TaskType.singleEvent,
+              detailJson: jsonEncode(detail),
+              position: 'above',
+            );
+      } catch (_) {
+        // 忽略单条失败，继续导入其他的
+      }
+    }
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已导入 ${result.length} 个事件')),
+      );
+    }
   }
 }
 

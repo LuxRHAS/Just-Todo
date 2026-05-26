@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
+import '../services/calendar_service.dart';
 
 class CreateTaskScreen extends ConsumerStatefulWidget {
   const CreateTaskScreen({super.key});
@@ -21,9 +22,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   // 单次事件字段
   DateTime _eventDate = DateTime.now().add(const Duration(hours: 1));
   TimeOfDay _eventTime = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours: 1)));
-  bool _setReminder = false;
-  DateTime _reminderDate = DateTime.now();
-  TimeOfDay _reminderTime = const TimeOfDay(hour: 9, minute: 0);
+  bool _calendarAdded = false; // 是否已添加到系统日历
 
   // 长期计划字段
   String _intervalType = 'daily';
@@ -70,8 +69,6 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       case TaskType.singleEvent:
         final detail = {
           'event_at': _combineDateTime(_eventDate, _eventTime),
-          'reminder_at':
-              _setReminder ? _combineDateTime(_reminderDate, _reminderTime) : null,
         };
         detailJson = jsonEncode(detail);
         break;
@@ -136,6 +133,46 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       initialTime: current,
     );
     if (picked != null) onPicked(picked);
+  }
+
+  Future<void> _addToCalendar(BuildContext context) async {
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先输入任务标题')),
+      );
+      return;
+    }
+
+    final calendarService = CalendarService();
+    final eventDateTime = DateTime(
+      _eventDate.year,
+      _eventDate.month,
+      _eventDate.day,
+      _eventTime.hour,
+      _eventTime.minute,
+    );
+
+    final success = await calendarService.addToCalendar(
+      title: title,
+      startTime: eventDateTime,
+      endTime: eventDateTime.add(const Duration(hours: 1)),
+      description: _descriptionController.text.trim(),
+      reminderMinutes: 15, // 默认提前15分钟提醒
+    );
+
+    if (!mounted) return;
+
+    if (success) {
+      setState(() => _calendarAdded = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已添加到系统日历（提前15分钟提醒）')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('添加失败，请检查日历权限')),
+      );
+    }
   }
 
   @override
@@ -318,38 +355,20 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
         ),
         const SizedBox(height: 16),
 
-        // 提醒开关
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('设置提醒'),
-          subtitle: const Text('在事件发生前提醒'),
-          value: _setReminder,
-          onChanged: (v) => setState(() => _setReminder = v),
-        ),
-        if (_setReminder) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _pickDate(
-                      _reminderDate, (d) => setState(() => _reminderDate = d)),
-                  icon: const Icon(Icons.calendar_today, size: 18),
-                  label: Text(dateFormat.format(_reminderDate)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _pickTime(
-                      _reminderTime, (t) => setState(() => _reminderTime = t)),
-                  icon: const Icon(Icons.access_time, size: 18),
-                  label: Text(_reminderTime.format(context)),
-                ),
-              ),
-            ],
+        // 添加到系统日历按钮
+        OutlinedButton.icon(
+          onPressed: _calendarAdded ? null : () => _addToCalendar(context),
+          icon: Icon(
+            _calendarAdded ? Icons.check_circle : Icons.calendar_today,
+            color: _calendarAdded ? Colors.green : null,
           ),
-        ],
+          label: Text(
+            _calendarAdded ? '已添加到日历' : '添加到系统日历',
+            style: TextStyle(
+              color: _calendarAdded ? Colors.green : null,
+            ),
+          ),
+        ),
       ],
     );
   }
