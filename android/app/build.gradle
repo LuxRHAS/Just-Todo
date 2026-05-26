@@ -21,8 +21,8 @@ android {
         applicationId = "com.lux.just_todo"
         minSdkVersion = 24
         targetSdk = flutter.targetSdkVersion
-        versionCode = 18
-        versionName = "1.8.9"
+        versionCode = 20
+        versionName = "1.9.1"
     }
 
     buildTypes {
